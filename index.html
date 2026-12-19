@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>BONESAW 2027</title>
+<meta name="claude:search" content="BONESAW 2027, a 3D-print workshop tool that cuts a model into printable parts. Open an STL, 3MF, OBJ, GLB, FBX or PLY, slice it with planes, loops or ropes that snap to seams, add pegs, dowels or magnets, and export the parts. Dark cyberpunk look with neon turquoise edges, a spinning saw emblem and sci-fi sounds. Also called a model splitter or STL cutter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
+<link rel="icon" href="ui/icon.webp">
+<style>
+:root{color-scheme:dark;--bg:#12181b;--ink:#e8f4f3;--soft:#182024;--line:#3d4b51;--mute:#a6b8ba;--hot:#1cf2dd;--edge:#1cf2dd;--deep:#0b0f12;--burn:#ff6a4d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Chakra Petch',system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+/* angled corners: the cut edges are drawn as two thin diagonal lines in the border colour */
+button{--c:var(--line);--f:var(--bg);min-height:44px;padding:8px 14px;border:1.5px solid var(--c);border-radius:0;font-weight:600;cursor:pointer;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));background:linear-gradient(225deg,var(--c) 8.4px,transparent 9px) border-box,linear-gradient(45deg,var(--c) 8.4px,transparent 9px) border-box,var(--f);transition:filter .12s,transform .06s}
+button:hover:not(:disabled){--c:var(--hot);--f:#12302f}button:active:not(:disabled){transform:translateY(1px);filter:brightness(1.25)}button:disabled{opacity:.42;cursor:default}
+button.main{--c:var(--hot);--f:var(--hot);color:#06201e}button[aria-pressed=true]{--c:var(--hot);--f:#0f4a47;color:#eafffd}
+button.main:hover:not(:disabled){--c:#a8fff6;--f:#6ffbed}button[aria-pressed=true]:hover:not(:disabled){--f:#146460}
+#del:hover:not(:disabled),#reset:hover:not(:disabled),#new:hover:not(:disabled){--c:var(--burn);--f:#33201c}
+:focus-visible{outline:2px solid var(--edge);outline-offset:2px}button:focus-visible{outline-color:#fff;outline-offset:-5px}button.main:focus-visible{outline-color:#06201e}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+[hidden]{display:none!important}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 350px;height:100vh;height:100dvh}
+#stage{position:relative;background-color:#0b0f12;
+/* top to bottom: vignette, major grid, minor grid, glow. Whole-pixel tiles keep the lines crisp; small eased steps keep the fades smooth. */
+background-image:radial-gradient(ellipse 75% 75% at 50% 50%,#0000 55%,#00000012 70%,#0000002b 85%,#00000047 100%),
+linear-gradient(#1cf2dd10 1px,#0000 1px),linear-gradient(90deg,#1cf2dd10 1px,#0000 1px),
+linear-gradient(#1cf2dd07 1px,#0000 1px),linear-gradient(90deg,#1cf2dd07 1px,#0000 1px),
+radial-gradient(ellipse 60% 65% at 50% 48%,#1cf2dd14 0%,#1cf2dd11 20%,#1cf2dd0b 45%,#1cf2dd05 70%,#1cf2dd00 100%);
+background-size:100% 100%,160px 160px,160px 160px,32px 32px,32px 32px,100% 100%;overflow:hidden;color:#fff}
+#stage canvas{display:block;touch-action:none}
+#cube{position:absolute;top:8px;right:8px;width:128px;height:128px;cursor:grab;touch-action:none;border-radius:12px}#cube:active{cursor:grabbing}
+#top{position:absolute;inset:16px 138px auto 18px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#top>*{pointer-events:auto}
+h1{margin:0 10px 0 0;line-height:1}
+#corner{position:absolute;top:8px;left:8px;width:118px;pointer-events:none}
+#top button{display:grid;justify-items:center;gap:2px;min-width:54px;min-height:52px;padding:6px 7px 4px;font-size:13px;line-height:1.1;background-color:transparent}#top svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:square}#top button:not(:disabled) svg{color:#8fd8d2}#top button{--c:#2c3a40}#snd[aria-pressed=true]{--c:#2c3a40;--f:var(--bg);color:var(--ink)}#snd[aria-pressed=false]{opacity:.6}#logo{flex:none;display:flex;align-items:center;gap:9px;color:#fff;font-weight:700;font-size:27px;letter-spacing:.02em}#logo span{display:grid;line-height:.95}#logo b{font-size:15px;letter-spacing:.34em;color:var(--hot)}#logo img{display:block;height:36px;width:auto}
+#foot{position:absolute;inset:auto 16px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#foot label{padding:2px 12px;background:#0b0f12d9;display:flex;gap:10px;align-items:center;font-weight:500}
+#msg{flex:0 1 auto;margin:0;padding:7px 12px;font-size:15px;background:#0b0f12d9;border-left:3px solid var(--hot)}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#drop{position:absolute;inset:0;display:none;place-items:center;background:#1cf2dde6;color:#06201e;font-size:32px;font-weight:700}
+#drop.on{display:grid}
+#oops{position:absolute;inset:0;margin:auto;width:min(420px,88%);height:max-content;display:grid;gap:12px;padding:20px;border:1.5px solid var(--burn);background:#12181bf2;overflow-wrap:anywhere}#oops p{font-size:22px;font-weight:700;margin:0}
+#stage.bare #foot,#stage.bare #cube,#stage.bare #logo,#stage.bare #new,#stage.bare #undo:disabled,#stage.bare #redo:disabled,#stage.bare #reset{display:none}
+#empty{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:center;gap:20px;padding:64px 34px 24px 24px;container-type:size}
+#empty section{display:grid;gap:13px;justify-items:start}#empty .hero{width:100%;height:100%;max-height:calc(100cqh - 20px);object-fit:contain;filter:drop-shadow(0 0 34px #1cf2dd26)}#empty .biglogo{width:min(400px,100%);height:auto;filter:brightness(1.5) drop-shadow(0 0 12px #1cf2dd44)}
+#empty p{margin:0;font-size:38px;font-weight:700;line-height:1.06;text-wrap:balance}#empty span{font-size:17px;max-width:40ch}#empty .sm{font-size:14px;color:var(--mute)}#empty div{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 2px}#empty div button{min-height:50px;padding:10px 20px;font-size:17px}
+#busy{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;padding:20px;background:#0b0f12d0;font-size:20px;font-weight:700}
+#busy::before{content:'';width:170px;aspect-ratio:1;background:url(ui/blade.webp) center/contain no-repeat;animation:saw 1.1s linear infinite;will-change:transform}@keyframes saw{to{transform:rotate(360deg)}}
+#busy[hidden]{display:none}
+#panel{overflow-y:auto;border-left:1.5px solid #1cf2dd66;background:var(--bg) url(ui/panel.webp) center/cover}
+/* quieter secondary controls: filled, joined in groups, no outlines */
+#panel button:not(.main):not([aria-pressed=true]){--c:#26353a;--f:#202c31}#panel button:not(.main):not([aria-pressed=true]):hover:not(:disabled){--c:#3f8f89;--f:#1d4644}
+#panel #del:hover:not(:disabled){--c:var(--burn)!important;--f:#3a231e!important}
+#panel .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none;gap:2px;margin:8px 0}#panel .seg button{clip-path:none;background:var(--f);padding:8px 2px;font-size:15px;white-space:nowrap;border-width:1.5px}#panel .seg [data-ax]{font-size:14px}
+details{margin-top:12px;border-top:1px solid #2c3d42}summary{min-height:44px;display:flex;align-items:center;gap:9px;cursor:pointer;font-weight:600;color:var(--mute);list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:'';width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}details[open]>summary::before{transform:rotate(45deg)}summary:hover{color:var(--ink)}
+/* each section is its own module: gap, framed body, angled header plate with an icon */
+#panel{padding:14px 12px 24px;background-color:#070a0c;background-blend-mode:multiply}
+#panel section{--t:#e8f4f3;margin:0 0 20px;padding:0 13px 15px;background:#141b1fee;border:1.5px solid #2c4146;clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%);background-image:linear-gradient(315deg,#2c4146 12.6px,transparent 13.2px)}
+#panel h2{display:flex;align-items:center;gap:10px;margin:0 -13px 14px;padding:9px 14px;min-height:46px;font-size:19px;line-height:1.2;color:var(--t);background:#1c272b;border-bottom:1.5px solid #2f4348}
+#panel h2 svg{color:#5fb8b1}
+#panel h2 svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:square}
+#panel h2 span{margin-left:auto;font-size:16px;color:var(--ink)}
+#bar{position:sticky;bottom:-24px;margin:0 -12px -24px;padding:10px 12px 12px;background:#0b0f12;border-top:1.5px solid #2a6f6a;z-index:2}#bar .row{margin:0}#bar #saved{max-height:150px;overflow:auto;margin:0 0 8px}#bar #cut{flex:1.25}
+.pr{display:flex;align-items:center;gap:10px;justify-content:space-between}.pr small{display:block;font-size:14px;color:var(--mute)}.pr button{flex:none}
+dialog{width:min(560px,94vw);max-height:88vh;padding:0;border:1.5px solid var(--hot);background:#10171bfa;color:var(--ink);overflow:auto}dialog::backdrop{background:#05080ac9}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 8px 16px;background:linear-gradient(90deg,#1cf2dd33,#1cf2dd0a);border-bottom:1.5px solid #1cf2dd80}.dh h2{margin:0;font-size:21px;color:var(--hot)}.dh .x{min-width:44px;padding:0}.db{padding:14px 16px 18px}.db .sub:first-child{margin-top:0}
+.pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.pg button small{display:block;font-size:13px;font-weight:500;opacity:.8}
+[data-ax]{white-space:nowrap;padding:8px 2px;font-size:14px}
+#guide ol{margin:0;padding-left:24px;display:grid;gap:10px}#guide li::marker{color:var(--hot);font-weight:700}
+/* the cut module is the main event, so its header is solid */
+#panel section.hero{border-color:#2a6f6a;background-image:linear-gradient(315deg,#2a6f6a 12.6px,transparent 13.2px)}
+#panel section.hero h2{background:linear-gradient(90deg,#14504c,#173235);border-color:#2a6f6a;font-size:21px}#panel section.hero h2 svg{color:var(--hot)}
+.sub{display:flex;align-items:center;gap:10px;margin:18px 0 8px;font-size:14px;font-weight:600;color:var(--mute)}.sub::after{content:'';flex:1;height:1px;background:#2c4146}h2+.sub{margin-top:0}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}.row>button{flex:1}
+.cap{margin:12px 0 0;font-weight:700;font-size:15px}.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.f{display:block;font-size:14px;color:var(--mute)}
+.f input,.f select,#parts input[type=text]{display:block;width:100%;min-height:44px;padding:6px 10px;margin-top:3px;border:1.5px solid var(--line);border-radius:2px;background:var(--bg);color:var(--ink);font-size:16px}
+input[type=range]{width:100%;accent-color:var(--edge);min-height:30px}
+.ck{display:flex;gap:10px;align-items:center;min-height:44px}.ck input{width:20px;height:20px;accent-color:var(--edge);flex:none}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}
+#saved{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}#saved li{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 4px 12px;border-radius:2px;background:var(--soft);border-left:0;font-weight:500}
+#parts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#parts li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px;border-radius:2px;background:var(--soft);border:1.5px solid transparent}
+#parts li.sel{border-color:var(--edge)}
+#parts .sw{width:22px;height:22px;border-radius:5px}
+#parts .nm{all:unset;cursor:pointer;display:block;font-weight:500;overflow-wrap:anywhere}
+#parts .nm:focus-visible{outline:3px solid var(--edge)}
+#parts small{display:block;font-size:13px;font-weight:400;color:var(--mute)}
+#parts small.big{color:#ff9478;font-weight:700}
+#parts .ex{font-size:14px;padding:6px 10px}
+@media(max-width:820px){#panel{overflow:visible}#bar{bottom:0}#cube{width:92px;height:92px}#top{inset:20px 104px auto 20px}#corner{width:84px}#logo{flex:0 0 100%}#top button{min-width:50px}#stage{height:78vh}#empty{display:block;container-type:normal;padding:76px 20px 14px;text-align:center}#empty section{justify-items:center;gap:8px}#empty span{font-size:15px}#empty div{justify-content:center}#empty .hero{display:block;width:auto;max-width:100%;height:27vh;margin:0 auto 8px}#empty .biglogo{display:none}#empty p{font-size:24px}#empty .sm{display:none}#app{display:block;height:auto}#stage{height:62vh}#panel{border:0}}
+</style>
+<div id="app">
+<div id="stage">
+  <svg id="ink" aria-hidden="true"><line id="inkl" stroke="#ff6a4d" stroke-width="4" stroke-linecap="round" visibility="hidden"/></svg>
+  <div id="top"><h1 id="logo"><img src="ui/mark.webp" width="760" height="108" alt="BONESAW 2027"></h1>
+    <button id="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6"/></svg><span>New</span></button><button id="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8z"/></svg><span>Open</span></button><input id="file" type="file" hidden><button id="undo" title="Step back (Ctrl+Z)" aria-label="Step back" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 4 11l5 5M4 11h11a5 5 0 0 1 0 10h-3"/></svg><span>Back</span></button><button id="redo" title="Step forward (Ctrl+Y)" aria-label="Step forward" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l5 5-5 5M20 11H9a5 5 0 0 0 0 10h3"/></svg><span>Forward</span></button><button id="reset" title="Put the model back to how it was opened" aria-label="Reset model" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M5 10a8 8 0 1 1-1 5"/></svg><span>Reset</span></button><button id="snd" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/></svg><span>Sound</span></button><button id="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9a3 3 0 1 1 4 2.800c-.8.4-1 1-1 2.200M12 17.500v.5M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0"/></svg><span>Help</span></button></div>
+  <canvas id="cube" tabindex="0" role="img" aria-label="View cube. Drag to turn the model, click a face, edge or corner for that view. Keys 1, 3 and 7 give front, right and top."></canvas>
+  <div id="foot"><label for="explode">Explode <input id="explode" type="range" min="0" max="100" value="0" style="width:150px"></label><button id="back" hidden>Put parts back</button><p id="msg" role="status">Loading the cutting engine…</p></div>
+  <div id="empty" hidden><img class="hero" src="ui/hero.webp" width="842" height="1200" alt="An armored monster figure cut into four parts, with pegs and sockets, on a glowing print bed"><section><img class="biglogo" src="ui/logo.webp" width="900" height="174" alt="BONESAW 2027"><p>Cut any 3D model into printable parts</p><span>Slice it, add pegs that fit, and print it in pieces. Free, and your file never leaves your computer.</span><div><button id="open2" class="main">Open a model</button><button id="try">Try the sample</button></div><span class="sm">STL, 3MF, OBJ, GLB, FBX or PLY. You can also drop a file here.</span></section></div><div id="oops" role="alert" hidden><p>This file did not open</p><span id="why"></span><button id="okay">OK</button></div><div id="drop">Drop your model here</div><div id="busy">Loading…</div>
+</div>
+<div id="panel">
+<section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg>Printer and model</h2>
+  <div class="pr"><div><b id="prn">Creality K1 SE</b><small id="prs"></small></div><button id="prb">Change</button></div>
+  <p class="cap">Model size, inches</p><div class="tri row"><label class="f">Width<input aria-label="Model width in inches" id="mw" type="number" min="0.1" step="0.01"></label><label class="f">Depth<input aria-label="Model depth in inches" id="md" type="number" min="0.1" step="0.01"></label><label class="f">Height<input aria-label="Model height in inches" id="mh" type="number" min="0.1" step="0.01"></label></div>
+  <p class="note" style="margin-bottom:10px">The model changes as you type. All three sizes always scale together.</p>
+<details><summary>Finish and turn</summary>
+  <div class="row"><label class="f" style="flex:1">Finish<select id="look"><option value="parts">Part colors</option><option value="resin">Gray resin</option><option value="black">Matte black</option><option value="bone">Bone white</option><option value="silk">Silk turquoise</option><option value="own">My filament color</option></select></label><label class="f" id="tintw" hidden>Color<input id="tint" type="color" value="#ff6a4d" style="width:64px;padding:4px"></label></div>
+  <div class="tri"><button data-turn="x">Turn X 90°</button><button data-turn="y">Turn Y 90°</button><button data-turn="z">Turn Z 90°</button></div>
+</details>
+</section>
+<section class="hero"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 5h10v4H7zM7 15h10v4H7z"/></svg>Cut</h2>
+  <p class="sub">Straight cut</p>
+  <div class="tri seg"><button data-ax="x">Left / right</button><button data-ax="y">Front / back</button><button data-ax="z">Top / bottom</button></div>
+  <div class="tri seg"><button id="line" aria-pressed="false">Draw line</button><button id="move" aria-pressed="true">Slide</button><button id="rot" aria-pressed="false">Tilt</button></div>
+  <p class="sub">Around a neck or limb</p>
+  <div class="row seg"><button id="loop" aria-pressed="false">Loop cut</button><button id="rope" aria-pressed="false">Rope cut</button></div>
+  <div id="ropeui" hidden><p class="note" id="ropehint"></p><div class="row"><button id="seam" hidden>Snap to seam</button></div><div class="row"><button id="ropeclose">Close rope</button><button id="ropeback">Remove point</button><button id="ropex">Cancel</button></div></div>
+  <div id="planeui"><p class="sub">Fine-tune</p><label class="f">Position along cut direction<input id="off" type="range" min="0" max="1000" value="500"></label>
+  <label class="ck"><input id="lim" type="checkbox">Cut one spot only, inside a circle</label>
+  <label class="f" id="radw" hidden>Circle radius mm<input id="rad" type="number" min="1" value="40"></label>
+  <label class="ck"><input id="onlysel" type="checkbox">Only cut the selected part</label></div>
+  <p class="sub">Or split it for me</p>
+  <div class="row"><button id="auto">Auto-cut to fit printer</button></div>
+</section>
+<section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-8h5V5h6v8h5v8z"/></svg>Joints</h2>
+  <label class="f">Type<select id="jt"><option value="peg">Built-in pegs and sockets</option><option value="dowel">Loose dowels (printed separately)</option><option value="magnet">Magnet sockets</option><option value="none">None, flat faces</option></select></label>
+  <label class="f" id="filw" style="margin-top:8px">Filament<select id="fil"><option value="0.2">PLA</option><option value="0.3">PETG</option><option value="0.25">ABS or ASA</option><option value="0.35">TPU</option><option value="0.1">Resin</option><option value="">My own clearance</option></select></label>
+<details id="jmore"><summary>Peg size and fit</summary>
+  <div class="tri row" id="jopts"><label class="f">Diameter mm<input id="jd" type="number" min="1" step="0.5" value="6"></label><label class="f"><span id="jll">Length mm</span><input id="jl" type="number" min="1" step="0.5" value="8"></label><label class="f">Clearance mm<input id="jc" type="number" min="0" max="2" step="0.05" value="0.2"></label></div>
+  <div class="row" id="jopts2"><label class="f" style="flex:1">Per contact area<input id="jn" type="number" min="1" max="12" value="2"></label><label class="f" style="flex:1" id="jsw">Shape<select id="js"><option value="32">Round</option><option value="6">Hexagon</option><option value="4">Square</option><option value="1">D-shape, fits one way</option></select></label></div>
+  <p class="note">Filament sets a starting clearance, the gap on each side. Printers vary, so print one small joint first. Joints shrink, or are left out, where the wall is too thin.</p>
+</details>
+</section>
+<section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 13h7v7h-7zM13 4h7v7h-7zM4 13h7v7H4z"/></svg>Parts <span id="pc"></span></h2><ul id="parts"></ul>
+  <div class="row"><button id="sep">Separate loose pieces</button><button id="del">Delete selected</button></div></section>
+<section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 17v4h16v-4"/></svg>Export</h2>
+  <div class="row"><button id="zip" class="main">All parts, STL zip</button><button id="mf">One 3MF</button></div>
+  <label class="ck"><input id="flat" type="checkbox" checked>Lay each part on its flattest side</label>
+  <p class="note">Your model stays in this browser and is never uploaded. This works best on a computer with a mouse.</p></section>
+<div id="bar"><ul id="saved" hidden></ul><div class="row"><button id="addcut">Save, add another</button><button id="cut" class="main">Cut here</button><button id="again" hidden>Cut again</button><button id="savep" class="main" hidden>Save parts</button></div></div>
+</div></div>
+<dialog id="printers" aria-labelledby="printersh"><div class="dh"><h2 id="printersh">Choose a printer</h2><button class="x" data-close aria-label="Close">✕</button></div><div class="db"><div id="plist"></div><p class="sub">Another printer, size in inches</p><div class="tri"><label class="f">Width<input id="cx" type="number" min="1" step="0.01" value="8.66"></label><label class="f">Depth<input id="cy" type="number" min="1" step="0.01" value="8.66"></label><label class="f">Height<input id="cz" type="number" min="1" step="0.01" value="9.84"></label></div><div class="row"><button id="cgo" class="main">Use this size</button></div></div></dialog>
+<dialog id="saver" aria-labelledby="saverh"><div class="dh"><h2 id="saverh">Save your parts</h2><button class="x" data-close aria-label="Close">✕</button></div><div class="db"><div class="pg"><button id="s3" class="main">One 3MF file<small>Opens in Orca with every part on the plate</small></button><button id="sz">Separate STL files<small>A zip with one file per part and a picture</small></button></div></div></dialog>
+<dialog id="guide" aria-labelledby="guideh"><div class="dh"><h2 id="guideh">How it works</h2><button class="x" data-close aria-label="Close">✕</button></div><div class="db"><ol><li><b>Open a model.</b> STL, 3MF, OBJ, GLB, FBX, PLY or a zip.</li><li><b>Set the size.</b> Type one size and the others follow.</li><li><b>Place a cut.</b> Use a straight cut, or press Loop cut and click a neck or wrist. The glowing line shows where it will cut.</li><li><b>Check the pegs.</b> They show in turquoise. On a straight cut you can drag them.</li><li><b>Cut and export.</b> Press Cut here, then press Save parts.</li></ol><p class="note">Ctrl+Z steps back at any time.</p><div class="row"><button class="main" data-close>Got it</button></div></div></dialog>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+import {LineSegments2} from 'three/addons/lines/LineSegments2.js';
+import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
+import {zipSync,unzipSync,strToU8,strFromU8} from 'three/addons/libs/fflate.module.js';
+import {MeshBVH,acceleratedRaycast} from 'three-mesh-bvh';
+import {MeshoptSimplifier} from 'https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_simplifier.module.js';
+import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@3.0.1/manifold.js';
+import wasm64 from './manifold-wasm.js';
+import SFX from './sfx.js';
+
+THREE.Mesh.prototype.raycast=acceleratedRaycast;
+const $=i=>document.getElementById(i), num=i=>parseFloat($(i).value)||0, V=THREE.Vector3;
+const say=t=>$('msg').textContent=t;
+const COLORS=[0xd9d5cc,0x1fa79d,0x5e7a87,0xd97a55,0x9fd6d0,0x3c4f59,0xc9b48e,0x14707a,0x97a6ad,0xa9573d];
+
+/* ---------- scene ---------- */
+const stage=$('stage'), scene=new THREE.Scene(); 
+const cam=new THREE.PerspectiveCamera(40,1,.5,8000); cam.up.set(0,0,1); cam.position.set(330,-520,330);
+const gl=new THREE.WebGLRenderer({antialias:true,alpha:true,stencil:true}); gl.setPixelRatio(Math.min(devicePixelRatio,2)); stage.prepend(gl.domElement);
+scene.add(new THREE.HemisphereLight(0xe9fbff,0x27373a,.85));
+/* key and rims travel with the camera, the overhead light stays put and casts the shadows */
+const lamp=(c,i,x,y,z)=>{const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);cam.add(l,l.target);return l};lamp(0xfff6ea,1.55,-.8,.9,.9);lamp(0x1cf2dd,2.6,1.2,.35,-1.1);lamp(0x1cf2dd,1.3,-1.3,.5,-1);
+gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;const top=new THREE.DirectionalLight(0xffffff,1.25);top.castShadow=true;top.shadow.mapSize.set(2048,2048);top.shadow.radius=5;scene.add(top,top.target);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShadowMaterial({opacity:.5}));floor.receiveShadow=true;scene.add(floor);
+function shade(){const b=boxOf(parts),c=b.getCenter(new V()),R0=b.getSize(new V()).length()*.5*(1+$('explode').value/100)+10,k=top.shadow.camera;top.target.position.copy(c);top.position.copy(c).add(new V(-.45,-.35,1).normalize().multiplyScalar(R0*3));k.left=k.bottom=-R0*1.5;k.right=k.top=R0*1.5;k.near=R0;k.far=R0*6;k.updateProjectionMatrix();top.shadow.normalBias=R0*.004;top.shadow.bias=-.0004;floor.scale.set(R0*8,R0*8,1);floor.position.set(c.x,c.y,b.min.z-.1);floor.visible=parts.length>0;gl.shadowMap.needsUpdate=true}
+scene.add(cam);
+const orbit=new OrbitControls(cam,gl.domElement), world=new THREE.Group(); scene.add(world);
+let bed=null, dirty=true, ready=false; const draw=()=>{dirty=true};
+orbit.addEventListener('change',draw);
+const cutter=new THREE.Group(); scene.add(cutter);
+const sheet=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({color:0xff6a4d,transparent:true,opacity:.07,side:2,depthWrite:false}));
+const edge=new THREE.LineSegments(new THREE.EdgesGeometry(sheet.geometry),new THREE.LineBasicMaterial({color:0xffc2b3}));
+const fat=[],glow=(color,width,opacity,hidden)=>{const m=new LineMaterial({color,linewidth:width,transparent:true,opacity,depthTest:!hidden,depthWrite:false,stencilWrite:true,stencilRef:fat.length+1,stencilFunc:THREE.NotEqualStencilFunc,stencilZPass:THREE.ReplaceStencilOp});fat.push(m);return m};
+// each layer marks the pixels it has drawn, so overlapping segments never add up to white
+const beam=(c,core)=>[glow(c,2,.35,true),glow(c,15,.16),glow(c,8,.34),glow(c,4,.95),glow(core,1.4,.95)],hotBeam=beam(0xff5a38,0xffd9cc),savedBeam=beam(0x1cf2dd,0xe6fffc),lineG=new THREE.Group();scene.add(lineG);
+const ring=new THREE.Mesh(new THREE.CircleGeometry(1,64),sheet.material); cutter.add(sheet,edge,ring);
+const giz=new TransformControls(cam,gl.domElement); giz.setSpace('local'); giz.setSize(.8); giz.attach(cutter); scene.add(giz.getHelper());
+giz.getHelper().traverse(o=>{const c=o.material?.color;if(!c)return;const h=c.getHex();if(h===0x0000ff)c.setHex(0xff6a4d);else if(h===0xff0000)c.setHex(0x1cf2dd);else if(h===0x00ff00)c.setHex(0xb9fff6)});
+giz.addEventListener('dragging-changed',e=>orbit.enabled=!e.value); giz.addEventListener('change',draw); giz.addEventListener('objectChange',syncOff);
+let ropeOn=()=>false;
+function gizMode(m){giz.setMode(m);giz.showX=giz.showY=m==='rotate'||$('lim').checked;giz.showZ=m==='translate';$('move').setAttribute('aria-pressed',!ropeOn()&&m==='translate');$('rot').setAttribute('aria-pressed',!ropeOn()&&m==='rotate');draw()}
+new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;gl.setSize(w,h);cam.aspect=w/h;cam.setViewOffset(w,h,0,-Math.round(Math.min(34,h*.05)),w,h);for(const m of fat)m.resolution.set(w,h);cam.updateProjectionMatrix();gl.render(scene,cam)}).observe(stage);
+(function loop(){requestAnimationFrame(loop);if(dirty){dirty=false;if(ready){cutLine();pegWatch();xray()}gl.render(scene,cam);if(ready)drawCube()}})();
+
+/* ---------- state: parts hold immutable Manifold solids ---------- */
+let M, original=null, parts=[], sel=null, nextId=1, modelName='model';
+const mk=(man,name,color)=>({id:nextId++,man,name,color:color??COLORS[(nextId-2)%COLORS.length]});
+function sweep(){const live=new Set(alive());for(const m of sweep.seen)if(!live.has(m)){temps.delete(m);m.delete();sweep.seen.delete(m)}for(const m of live)sweep.seen.add(m)}
+sweep.seen=new Set();
+/* The engine does not free its own memory: note each solid as it is made, free the unused ones when a job ends. */
+const temps=new Set(),note=x=>{if(Array.isArray(x))x.forEach(note);else if(x instanceof M.Manifold||x instanceof M.CrossSection)temps.add(x);return x};
+function track(){for(const C of [M.Manifold,M.CrossSection])for(const[o,names]of[[C.prototype,['transform','translate','rotate','scale','add','subtract','intersect','split','splitByPlane','trimByPlane','slice','decompose','warp','refineToLength','setTolerance','extrude','offset','hull']],[C,['cylinder','sphere','cube','circle','union','compose','hull','difference','intersection']]])for(const n of names){const f=o[n];if(typeof f==='function')o[n]=function(...a){return note(f.apply(this,a))}}}
+const drop=x=>{if(temps.delete(x))x.delete()};
+function freeTemps(){const live=new Set(alive());for(const x of temps)if(!live.has(x))x.delete();temps.clear()}
+function commit(next){parts=next;show()}
+/* ---------- history: every action is one step ---------- */
+let hist=[],at_=-1;const tags=new WeakMap();let tagN=0;const tag=o=>{if(!tags.has(o))tags.set(o,++tagN);return tags.get(o)};
+const FIELDS=['fil','jt','jd','jl','jc','jn','js','rad'],TICKS=['lim','onlysel','flat'];
+const alive=()=>[...new Set([original||[],parts,...hist.flatMap(h=>[h.original||[],h.parts])])].flat().map(p=>p.man);
+function state(){const h={parts,original,queue:[...queue],sel,aside:[...aside].map(([i,v])=>[i,v.clone()]),explode:$('explode').value,pos:cutter.position.clone(),quat:cutter.quaternion.clone(),printer,edit:EDIT,vals:FIELDS.map(i=>$(i).value),ticks:TICKS.map(i=>$(i).checked),R:R&&{...R,pts:R.pts.map(q=>({p:q.p.clone(),n:q.n.clone()})),path:[]}};
+  const f=v=>v.toArray().map(x=>x.toFixed(3)).join();h.key=[tag(parts),h.queue.map(tag),h.aside.map(([i,v])=>i+':'+f(v)),h.explode,f(h.pos),f(h.quat),printer.name+printer.size,EDIT?tag(EDIT):0,h.vals,h.ticks,h.R?h.R.kind+h.R.closed+(h.R.part?.id||'')+h.R.pts.map(q=>f(q.p)):''].join('|');return h}
+function step(){if(!M||lining)return;const h=state();if(hist[at_]?.key===h.key){hist[at_].sel=sel;return}hist=hist.slice(0,at_+1);hist.push(h);while(hist.length>100||new Set(hist.map(x=>x.parts)).size>15)hist.shift();at_=hist.length-1;stepButtons()}
+function stepButtons(){$('undo').disabled=at_<1;$('redo').disabled=at_>=hist.length-1}
+function go(d){if(!$('busy').hidden||haul||grab>=0)return;if(lining)return lineMode(false);step();const h=hist[at_+d];if(!h)return say(d<0?'This is the first step.':'This is the latest step.');at_+=d;const refit=!parts.length!==!h.parts.length;
+  parts=h.parts;original=h.original;queue=[...h.queue];queueFor=parts;sel=h.sel;aside.clear();for(const[i,v]of h.aside)aside.set(i,v.clone());$('explode').value=h.explode;FIELDS.forEach((i,k)=>$(i).value=h.vals[k]);TICKS.forEach((i,k)=>$(i).checked=h.ticks[k]);
+  printer=h.printer;printerUI();EDIT=h.edit;cutter.position.copy(h.pos);cutter.quaternion.copy(h.quat);R=h.R&&{...h.R,pts:h.R.pts.map(q=>({p:q.p.clone(),n:q.n.clone()}))};ropeUI();jointUI(false);keep();dress();show();syncOff();drawRope();showQueue();explode();stepButtons();if(refit)view();
+  say((d<0?'Stepped back':'Stepped forward')+'. Step '+(at_+1)+' of '+hist.length+'.')}
+function reset(next){original=next;hist=[];at_=-1;aside.clear();parts=next;sel=null;$('explode').value=0;show();placePlane('z');view()}
+const boxOf=ps=>{const b=new THREE.Box3();if(!ps.length)return b.set(new V(-60,-60,0),new V(60,60,120));for(const p of ps){const q=p.man.boundingBox();b.expandByPoint(new V(...q.min));b.expandByPoint(new V(...q.max))}return b};
+const geos=new WeakMap();
+function relief(pos,t){const N=pos.length/3,n=new Float32Array(N*3),sum=new Float32Array(N*3),cnt=new Uint16Array(N),far=new Float32Array(N);let len=0;
+  for(let i=0;i<t.length;i+=3){const a=t[i]*3,b=t[i+1]*3,c=t[i+2]*3,x1=pos[b]-pos[a],y1=pos[b+1]-pos[a+1],z1=pos[b+2]-pos[a+2],x2=pos[c]-pos[a],y2=pos[c+1]-pos[a+1],z2=pos[c+2]-pos[a+2],nx=y1*z2-z1*y2,ny=z1*x2-x1*z2,nz=x1*y2-y1*x2;const e=Math.max(Math.hypot(x1,y1,z1),Math.hypot(x2,y2,z2));len+=Math.hypot(x1,y1,z1);for(const q of [t[i],t[i+1],t[i+2]])if(e>far[q])far[q]=e;for(const[q,w]of[[a,b],[b,c],[c,a]]){n[q]+=nx;n[q+1]+=ny;n[q+2]+=nz;sum[q]+=pos[w];sum[q+1]+=pos[w+1];sum[q+2]+=pos[w+2];cnt[q/3]++}}
+  len/=t.length/3||1;let h=new Float32Array(N);for(let i=0;i<N;i++){const k=i*3,l=Math.hypot(n[k],n[k+1],n[k+2])||1,c=cnt[i]||1;h[i]=((sum[k]/c-pos[k])*n[k]+(sum[k+1]/c-pos[k+1])*n[k+1]+(sum[k+2]/c-pos[k+2])*n[k+2])/l/len;if(far[i]>len*5)h[i]=0}
+  for(let r=0;r<4;r++){const g=new Float32Array(N);for(let i=0;i<t.length;i+=3){g[t[i]]+=h[t[i+1]];g[t[i+1]]+=h[t[i+2]];g[t[i+2]]+=h[t[i]]}for(let i=0;i<N;i++)g[i]=.4*h[i]+.6*g[i]/(cnt[i]||1);h=g}
+  const c=new Uint8Array(N*3);for(let i=0;i<N;i++)c.fill(255*Math.min(1,Math.max(.3,.86-h[i]*4.5)),i*3,i*3+3);return c}
+function geoOf(man){let g=geos.get(man);if(!g){const m=man.getMesh(),n=m.numProp;let pos=m.vertProperties;if(n!==3){pos=new Float32Array(m.numVert*3);for(let i=0;i<m.numVert;i++)for(let k=0;k<3;k++)pos[i*3+k]=m.vertProperties[i*n+k]}
+  g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setIndex(new THREE.BufferAttribute(m.triVerts,1));if(m.triVerts.length>6e4)g.setAttribute('color',new THREE.BufferAttribute(relief(pos,m.triVerts),3,true));g.boundsTree=new MeshBVH(g,{indirect:true});geos.set(man,g)}return g}
+const IN=25.4,size=()=>printer.size;
+const fits=d=>{const s=size();const a=[d.x,d.y].sort((x,y)=>x-y),b=[s[0],s[1]].sort((x,y)=>x-y);return a[0]<=b[0]+.01&&a[1]<=b[1]+.01&&d.z<=s[2]+.01};
+const LOOKS={resin:[0x9aa3a8,.42,.05],black:[0x24282b,.62,.05],bone:[0xe6dcc6,.6,0],silk:[0x15b8aa,.28,.35]};
+const XR={n:{value:0},p:{value:Array.from({length:10},()=>new THREE.Vector3())}};
+/* the body turns to dark glass around each planned peg */
+function glass(m){m.onBeforeCompile=h=>{h.uniforms.xn=XR.n;h.uniforms.xp=XR.p;h.fragmentShader='uniform int xn;uniform vec3 xp[10];\n'+h.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nfloat xw=0.;for(int i=0;i<10;i++){if(i>=xn)break;xw=max(xw,1.-smoothstep(xp[i].z*.72,xp[i].z,distance(gl_FragCoord.xy,xp[i].xy)));}gl_FragColor.rgb=mix(gl_FragColor.rgb,gl_FragColor.rgb*vec3(.10,.20,.21)+vec3(.0,.018,.02),xw*.93);')};m.customProgramCacheKey=()=>'glass';return m}
+function xray(){const dpr=gl.getPixelRatio(),W=stage.clientWidth,H=stage.clientHeight,L=pegG.visible?pegG.children.slice(0,10):[];XR.n.value=L.length;L.forEach((o,i)=>{const g=o.geometry;g.boundingSphere||g.computeBoundingSphere();const c=g.boundingSphere.center.clone().applyMatrix4(o.updateMatrixWorld()||o.matrixWorld),q=c.clone().add(new V(1,0,0).applyQuaternion(cam.quaternion).multiplyScalar(g.boundingSphere.radius)).project(cam);c.project(cam);XR.p.value[i].set((c.x+1)/2*W*dpr,(c.y+1)/2*H*dpr,Math.hypot((q.x-c.x)*W,(q.y-c.y)*H)/2*dpr*1.5)})}
+function skin(p){const k=$('look').value,[c,ro,me]=k==='own'?[parseInt($('tint').value.slice(1),16),.5,.02]:LOOKS[k]||[p.color,.68,0];return glass(new THREE.MeshStandardMaterial({color:c,roughness:ro,metalness:me,flatShading:true,side:2,vertexColors:!!geoOf(p.man).attributes.color,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}))}
+/* every visit starts on the Creality K1 SE; other choices last until the page closes. Sizes in mm: width, depth, height */
+const PRINTERS={Creality:{'K1 SE':[220,220,250],'K1 / K1C':[220,220,250],'K1 Max':[300,300,300],'K2 Plus':[350,350,350],'Ender 3 V3 SE':[220,220,250],'Ender 3 V3':[220,220,250]},'Bambu Lab':{'A1 mini':[180,180,180],A1:[256,256,256],'P1P / P1S':[256,256,256],'X1 Carbon':[256,256,256]},Prusa:{'MINI+':[180,180,180],'MK4 / MK4S':[250,210,220],XL:[360,360,360]},Elegoo:{'Neptune 4':[225,225,265],'Centauri Carbon 2':[256,256,256]},Anycubic:{'Kobra 3':[250,250,260]}};
+let printer={name:'Creality K1 SE',size:PRINTERS.Creality['K1 SE']};
+const inches=a=>`${(a[0]/IN).toFixed(2)} wide × ${(a[1]/IN).toFixed(2)} deep × ${(a[2]/IN).toFixed(2)} high, inches`;
+function printerUI(){$('prn').textContent=printer.name;$('prs').textContent=inches(printer.size);for(const b of document.querySelectorAll('#plist button'))b.setAttribute('aria-pressed',b.dataset.n===printer.name)}
+function setPrinter(name,size){printer={name,size};printerUI();$('printers').close();show();say('Printer set to '+name+'.');setTimeout(step)}
+for(const[brand,list]of Object.entries(PRINTERS)){const h=document.createElement('p');h.className='sub';h.textContent=brand;const g=document.createElement('div');g.className='pg';for(const[n,z]of Object.entries(list)){const b=document.createElement('button'),sm=document.createElement('small');b.dataset.n=brand+' '+n;b.textContent=n;sm.textContent=z.map(v=>(v/IN).toFixed(1)).join(' × ')+' in';b.append(sm);b.onclick=()=>setPrinter(brand+' '+n,z);g.append(b)}$('plist').append(h,g)}
+let scaleBy=1;
+function show(){
+  if(!parts.some(p=>p.id===sel))sel=null;if(R&&!parts.includes(R.part)&&R.part)ropeMode(null);
+  world.children.forEach(m=>m.material.dispose());world.clear();world.scale.setScalar(1);world.position.set(0,0,0);
+  for(const p of parts){const m=new THREE.Mesh(geoOf(p.man),skin(p));m.castShadow=m.receiveShadow=true;m.userData.p=p;world.add(m)}
+  const ul=$('parts');ul.replaceChildren();
+  for(const p of parts){const d=boxOf([p]).getSize(new V()),li=document.createElement('li'),sw=document.createElement('span'),b=document.createElement('button'),s=document.createElement('small'),x=document.createElement('button');
+    li.className=p.id===sel?'sel':'';sw.className='sw';sw.style.background='#'+p.color.toString(16).padStart(6,'0');b.className='nm';b.textContent=p.name;b.setAttribute('aria-pressed',p.id===sel);
+    const ok=fits(d);s.textContent=`${(d.x/IN).toFixed(2)} × ${(d.y/IN).toFixed(2)} × ${(d.z/IN).toFixed(2)} in${ok?'':', too big for printer'}`;if(!ok)s.className='big';b.append(s);b.onclick=()=>pick(p.id===sel?null:p.id);
+    x.className='ex';x.textContent='STL';x.setAttribute('aria-label','Export '+p.name+' as STL');x.onclick=()=>work('Writing '+p.name+'…',async()=>{const d=stl(settle(p.man));$('busy').hidden=true;await save(clean(p.name)+'.stl',d)});li.append(sw,b,x);ul.append(li)}
+  $('pc').textContent='('+parts.length+')';stepButtons();$('reset').disabled=parts===original;
+  const none=!parts.length;$('empty').hidden=!none;stage.classList.toggle('bare',none);if(queueFor!==parts){queueFor=parts;queue=[];showQueue()}for(const b of document.querySelectorAll('#auto,#loop,#rope,#line,#move,#rot,#off,#mw,#md,#mh,#sep,#del,#zip,#mf,#new,[data-ax],[data-turn]'))b.disabled=none;scaleBy=1;{const d=boxOf(parts).getSize(new V()).toArray();['mw','md','mh'].forEach((i,k)=>$(i).value=none?'':(d[k]/IN).toFixed(2))}
+  explode();paint();drawBed();sweep();tally();
+}
+function paint(){for(const m of world.children)m.material.emissive.setHex(m.userData.p.id===sel?0x0b5a54:0);draw()}
+function pick(id){sel=id;show();if(id&&parts.length>1)say('Drag the highlighted part to move it. Drag the background to turn the view.')}
+/* parts dragged aside: for viewing only, the real positions never change */
+const aside=new Map();let haul=null;
+function home(){endShow();const was=aside.size||+$('explode').value>0;aside.clear();$('explode').value=0;explode();return was}
+let spreadNow=1;
+function explode(){if(!parts.length)floor.visible=false;for(const id of aside.keys())if(!parts.some(p=>p.id===id))aside.delete(id);$('back').hidden=!aside.size&&!(+$('explode').value>0&&parts.length>1);const t=$('explode').value/100*1.2*Math.max(1e-6,spreadNow);if(!parts.length){cutter.visible=giz.enabled=giz.getHelper().visible=false;return draw()}const c=boxOf(parts).getCenter(new V());for(const m of world.children)m.position.copy(boxOf([m.userData.p]).getCenter(new V()).sub(c).multiplyScalar(t).add(aside.get(m.userData.p.id)||new V()));const on=t>0||!!R||aside.size>0;cutter.visible=!on;giz.enabled=!on;giz.getHelper().visible=!on;shade();queueG.visible=ropeG.visible=pegG.visible=t===0&&!aside.size;tally();draw()}
+function drawBed(){if(bed){scene.remove(bed);bed.traverse(o=>{o.geometry?.dispose()})}bed=new THREE.Group();const [x,y,z]=size(),b=parts.length?boxOf(parts):new THREE.Box3(new V(),new V(1,1,1)),c=b.getCenter(new V());
+  const bx=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(x,y,z)),new THREE.LineBasicMaterial({color:0x27605e}));bx.position.z=z/2;
+  const pts=[];for(let i=-x/2;i<=x/2+.1;i+=20)pts.push(i,-y/2,0,i,y/2,0);for(let j=-y/2;j<=y/2+.1;j+=20)pts.push(-x/2,j,0,x/2,j,0);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));bed.add(bx,new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x1a4241})));bed.position.set(c.x,c.y,b.min.z-.05);bed.visible=parts.length>0;scene.add(bed);draw()}
+function view(){const b=boxOf(parts),c=b.getCenter(new V()),r=Math.max(b.getSize(new V()).length(),60)*(cam.aspect<1?1.95:1.6);orbit.target.copy(c);cam.position.copy(c).add(new V(.5,-.8,.3).normalize().multiplyScalar(r));orbit.update();draw()}
+
+/* ---------- sounds ---------- */
+let ac=null,bufs={},loud=true,lastHover=0;try{loud=localStorage.getItem('partline-sound')!=='off'}catch{}
+async function wake(){if(ac)return ac.resume();ac=new (window.AudioContext||window.webkitAudioContext)();for(const k in SFX)try{bufs[k]=await ac.decodeAudioData(Uint8Array.from(atob(SFX[k]),c=>c.charCodeAt(0)).buffer);if(k===wake.want){play(k);wake.want=null}}catch(e){console.error(e)}}
+function play(k,v=.5){if(!loud)return;if(!bufs[k]){wake.want=k;return}const n=ac.createBufferSource(),g=ac.createGain();n.buffer=bufs[k];g.gain.value=v;n.connect(g).connect(ac.destination);n.start()}
+const SOUND={new:'clear',open:'open',open2:'open',undo:'back',redo:'fwd',reset:'clear',addcut:'save',del:'del_',back:'drop',ropex:'off',again:'drop',savep:'open',cut:'click',auto:'click',seam:'',zip:'click',mf:'click',snd:''};
+addEventListener('pointerdown',wake,true);addEventListener('keydown',wake,true);
+addEventListener('click',e=>{const b=e.target.closest?.('button,select');if(!b||b.disabled)return;const k=b.id in SOUND?SOUND[b.id]:b.classList.contains('nm')?'pick':b.dataset.turn?'turn':b.dataset.ax||['line','rope','loop','move','rot'].includes(b.id)?'on':'click';if(k)play(k)},true);
+addEventListener('change',e=>{if(e.target.type==='checkbox')play(e.target.checked?'on':'off');else if(e.target.matches('select,input[type=number]'))play('pick')});
+addEventListener('pointerover',e=>{const b=e.target.closest?.('button');if(!b||b.disabled||b.contains(e.relatedTarget)||e.pointerType==='touch')return;const t=performance.now();if(ac&&t-lastHover>70){lastHover=t;play('hover',.16)}});
+function soundUI(){$('snd').querySelector('span').textContent=loud?'Sound':'Muted';$('snd').setAttribute('aria-pressed',loud)}soundUI();
+$('snd').onclick=()=>{loud=!loud;try{localStorage.setItem('partline-sound',loud?'on':'off')}catch{}soundUI();play('on')};
+
+/* ---------- view cube: drag to turn, click a face, edge or corner ---------- */
+const cubeEl=$('cube'),cubeGL=new THREE.WebGLRenderer({canvas:cubeEl,antialias:true,alpha:true}),cubeS=new THREE.Scene(),cubeC=new THREE.PerspectiveCamera(32,1,.1,20);cubeC.up.set(0,0,1);cubeGL.setPixelRatio(Math.min(devicePixelRatio,2));
+const face=(t,turn)=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.translate(128,128);x.rotate(turn);x.fillStyle='#39424a';x.fillRect(-128,-128,256,256);x.strokeStyle='#1cf2dd';x.lineWidth=8;x.strokeRect(-124,-124,248,248);x.fillStyle='#fff';x.font='700 '+(t.length>5?50:62)+'px "Chakra Petch",system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t,0,4);const m=new THREE.CanvasTexture(c);m.colorSpace=THREE.SRGBColorSpace;m.anisotropy=4;return new THREE.MeshBasicMaterial({map:m})};
+const Q=Math.PI/2,cubeM=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),[face('Right',-Q),face('Left',Q),face('Back',Q*2),face('Front',0),face('Top',0),face('Bottom',Q*2)]),spot=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0x1cf2dd,transparent:true,opacity:.55,depthWrite:false}));spot.visible=false;cubeS.add(cubeM,spot);
+function drawCube(){const w=cubeEl.clientWidth;if(cubeGL.domElement.width!==Math.floor(w*cubeGL.getPixelRatio()))cubeGL.setSize(w,w,false);cubeC.position.copy(cam.position).sub(orbit.target).normalize().multiplyScalar(6.6);cubeC.lookAt(0,0,0);cubeGL.render(cubeS,cubeC)}
+function cubeZone(e){const b=cubeEl.getBoundingClientRect(),k=new THREE.Raycaster();k.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2),cubeC);const h=k.intersectObject(cubeM)[0];return h?h.point.toArray().map(v=>Math.abs(v)>.62?Math.sign(v):0):null}
+let gliding=0;
+/* box of the parts as shown, spread or moved aside included */
+function shownBox(){const t=$('explode').value/100*1.2,all=boxOf(parts),m=all.getCenter(new V()),b=new THREE.Box3();if(!parts.length)return all;for(const p of parts){const q=boxOf([p]),d=q.getCenter(new V()).sub(m).multiplyScalar(t).add(aside.get(p.id)||new V());b.union(q.translate(d))}return b}
+function frame(){if(parts.length)look(cam.position.clone().sub(orbit.target).toArray())}
+function look(dir){const b=shownBox(),c=b.getCenter(new V()),R0=Math.max(b.getSize(new V()).length(),60)*(cam.aspect<1?1.95:1.6),d=new V(...dir);if(!d.x&&!d.y)d.y=-.0012;d.normalize();
+  const A=new THREE.Spherical().setFromVector3(up(cam.position.clone().sub(orbit.target))),B=new THREE.Spherical().setFromVector3(up(d.multiplyScalar(R0))),t0=orbit.target.clone(),id=++gliding,T=matchMedia('(prefers-reduced-motion:reduce)').matches?1:320,start=performance.now();let turn=B.theta-A.theta;turn-=Math.round(turn/(2*Math.PI))*2*Math.PI;
+  (function f(now){if(id!==gliding)return;const u=Math.min(1,Math.max(0,(now-start)/T)),e=u*u*(3-2*u);orbit.target.lerpVectors(t0,c,e);aim(A.radius+(B.radius-A.radius)*e,A.phi+(B.phi-A.phi)*e,A.theta+turn*e);if(u<1)requestAnimationFrame(f)})(start)}
+const up=v=>new V(v.x,v.z,-v.y); // three.js measures angles from Y, this scene stands on Z
+function aim(rad,phi,theta){const v=new V().setFromSphericalCoords(rad,Math.min(Math.PI-.001,Math.max(.001,phi)),theta);cam.position.set(v.x,-v.z,v.y).add(orbit.target);orbit.update();draw()}
+let spin=null;
+cubeEl.onpointerdown=e=>{gliding++;spin={x:e.clientX,y:e.clientY,on:false,s:new THREE.Spherical().setFromVector3(up(cam.position.clone().sub(orbit.target)))};cubeEl.setPointerCapture(e.pointerId)};
+cubeEl.onpointermove=e=>{if(spin){const x=e.clientX-spin.x,y=e.clientY-spin.y;if(spin.on||=Math.hypot(x,y)>4){spot.visible=false;aim(spin.s.radius,spin.s.phi-y*.014,spin.s.theta-x*.014)}return}const z=cubeZone(e);spot.visible=!!z;if(z){spot.position.set(...z.map(v=>v*.82));spot.scale.set(...z.map(v=>v?.4:1.24))}draw()};
+cubeEl.onpointerup=e=>{const was=spin;spin=null;if(was&&!was.on){const z=cubeZone(e);if(z){play('turn',.3);look(z)}}};cubeEl.onpointercancel=()=>spin=null;cubeEl.onpointerleave=()=>{if(!spin){spot.visible=false;draw()}};
+gl.domElement.addEventListener('pointerdown',()=>gliding++);gl.domElement.addEventListener('wheel',()=>gliding++,{passive:true});
+
+/* ---------- cutting plane ---------- */
+const normal=()=>new V(0,0,1).applyQuaternion(cutter.quaternion).normalize();
+function orient(n){cutter.quaternion.setFromUnitVectors(new V(0,0,1),n)}
+function span(){const n=normal(),b=boxOf(parts);let lo=1e9,hi=-1e9;for(let i=0;i<8;i++){const d=new V(i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z).dot(n);lo=Math.min(lo,d);hi=Math.max(hi,d)}return[lo,hi,n]}
+function syncOff(){const[lo,hi,n]=span();$('off').value=(cutter.position.dot(n)-lo)/(hi-lo)*1000;tally();draw()}
+function dress(){const s=boxOf(parts).getSize(new V()).length()*.8+20,l=$('lim').checked;sheet.scale.set(s,s,1);edge.scale.set(s,s,1);ring.scale.setScalar(Math.max(1,num('rad')));sheet.visible=edge.visible=!l;ring.visible=l;$('radw').hidden=!l;gizMode(giz.mode);tally()}
+function placePlane(ax){home();orient(new V(+(ax==='x'),+(ax==='y'),+(ax==='z')));cutter.position.copy(boxOf(parts).getCenter(new V()));dress();syncOff()}
+$('off').oninput=()=>{home();const[lo,hi,n]=span(),d=lo+(hi-lo)*$('off').value/1000;cutter.position.addScaledVector(n,d-cutter.position.dot(n));tally();draw()};
+
+/* ---------- rope and loop: points on the surface, joined by a traced path ---------- */
+let R=null;ropeOn=()=>!!R; // {kind,part,pts:[{p,n}],closed,path}
+const ropeG=new THREE.Group();scene.add(ropeG);
+let stride=1;
+const ropeM=[new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.22,depthTest:false}),new THREE.MeshBasicMaterial({color:0xffffff})];
+const dotM=[new THREE.PointsMaterial({color:0x1d2125,size:17,sizeAttenuation:false,depthTest:false,transparent:true,opacity:.3}),new THREE.PointsMaterial({color:0xff6a4d,size:15,sizeAttenuation:false})];
+{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');x.fillStyle='#fff';x.beginPath();x.arc(32,32,30,0,7);x.fill();const t=new THREE.CanvasTexture(c);for(const m of dotM){m.map=t;m.alphaTest=.5}}
+function ropeUI(){const kind=R?.kind;for(const k of ['rope','loop'])$(k).setAttribute('aria-pressed',kind===k);$('ropeui').hidden=!kind;$('planeui').hidden=!!kind;$('move').setAttribute('aria-pressed',!kind&&giz.mode==='translate');$('rot').setAttribute('aria-pressed',!kind&&giz.mode==='rotate')}
+function ropeMode(kind){
+  if(kind)lineMode(false);R=kind?{kind,part:null,pts:[],closed:false,path:[]}:null;
+  ropeUI();if(kind)home();orbit.enabled=true;
+  explode();drawRope();tally();if(kind)say(kind==='loop'?'Click the neck, wrist or limb you want to cut.':'Click points around the model. Drag to turn it as you go.')}
+function drawRope(){
+  for(const o of [...ropeG.children]){o.geometry.dispose();ropeG.remove(o)}
+  $('seam').hidden=!R?.closed;$('ropeclose').hidden=!R||R.kind==='loop'||R.closed;$('ropeclose').disabled=!R||R.pts.length<3;$('ropeback').hidden=!R||R.kind==='loop'||R.closed;$('ropeback').disabled=!R?.pts.length;
+  tally();
+  if(R){$('ropehint').textContent=R.closed?'Snap to seam slides the line into the nearest crease. You can also drag any dot.':R.kind==='loop'?'One click wraps a loop around the narrowest way round.':R.pts.length<3?'Place at least 3 points, all the way around.':'Click the first dot, or Close rope, to join the ends.';
+    trace();const rad=Math.max(.35,boxOf(parts).getSize(new V()).length()*.0022);
+    if(R.path.length>1){const c=new THREE.CurvePath();for(let i=0;i<R.path.length-(R.closed?0:1);i++)c.add(new THREE.LineCurve3(R.path[i],R.path[(i+1)%R.path.length]));const g=new THREE.TubeGeometry(c,R.path.length*2,rad,6,R.closed);ropeM.forEach((m,i)=>{const o=new THREE.Mesh(g,m);o.renderOrder=5-i;ropeG.add(o)})}
+    stride=spacing();if(R.pts.length){const g=new THREE.BufferGeometry().setFromPoints(R.pts.filter((_,i)=>i%stride===0).map(q=>q.p.clone().addScaledVector(q.n,rad*2)));dotM.forEach((m,i)=>{m.size=12-i*2;const o=new THREE.Points(g,m);o.renderOrder=7-i;ropeG.add(o)})}}
+  draw()}
+const treeOf=()=>geoOf(R.part.man).boundsTree;
+function faceN(g,f){const a=new V(),b=new V(),c=new V(),p=g.attributes.position,t=g.index;a.fromBufferAttribute(p,t.getX(f*3));b.fromBufferAttribute(p,t.getX(f*3+1));c.fromBufferAttribute(p,t.getX(f*3+2));return b.sub(a).cross(c.sub(a)).normalize()}
+function snap(p){const h=treeOf().closestPointToPoint(p);return{p:h.point.clone(),n:faceN(geoOf(R.part.man),h.faceIndex)}}
+function trace(){const out=[],P=R.pts,n=P.length,T=R.part&&treeOf();
+  for(let i=0;i<(R.closed?n:n-1);i++){const a=P[i],b=P[(i+1)%n],L=a.p.distanceTo(b.p),k=Math.min(24,Math.max(2,Math.ceil(L/2)));out.push(a.p);
+    for(let j=1;j<k;j++){const q=a.p.clone().lerp(b.p,j/k),N=a.n.clone().lerp(b.n,j/k);let best=null;
+      if(N.lengthSq()>.02){N.normalize();for(const s of [1,-1]){const h=T.raycastFirst(new THREE.Ray(q,N.clone().multiplyScalar(s)),2);if(h&&(!best||h.distance<best.distance))best=h}}
+      out.push(best&&best.distance<L*1.5?best.point.clone():snap(q).p)}}
+  if(!R.closed&&n)out.push(P[n-1].p);R.path=out.filter((p,i)=>!i||p.distanceTo(out[i-1])>.02)}
+/* contour of the model in the plane through p, following the piece nearest p */
+function contour(g,p,n){const v=g.attributes.position.array,t=g.index.array,N=v.length/3,d=p.dot(n)+1.3e-5,s=new Float32Array(N);for(let i=0;i<N;i++)s[i]=v[i*3]*n.x+v[i*3+1]*n.y+v[i*3+2]*n.z-d;
+  const nx=new Map(),pt=new Map(),cross=(a,b)=>{const k=a<b?a*N+b:b*N+a;if(!pt.has(k)){const u=s[a]/(s[a]-s[b]);pt.set(k,new V(v[a*3]+(v[b*3]-v[a*3])*u,v[a*3+1]+(v[b*3+1]-v[a*3+1])*u,v[a*3+2]+(v[b*3+2]-v[a*3+2])*u))}return k};
+  for(let i=0;i<t.length;i+=3){const a=t[i],b=t[i+1],c=t[i+2],A=s[a]>0,B=s[b]>0,C=s[c]>0;if(A===B&&B===C)continue;let from,to;for(const[x,y,X,Y]of[[a,b,A,B],[b,c,B,C],[c,a,C,A]])if(X!==Y){if(X)from=cross(x,y);else to=cross(x,y)}nx.set(from,to)}
+  let k0=null,bd=1e9;for(const[k,q]of pt){const e=q.distanceToSquared(p);if(e<bd){bd=e;k0=k}}if(k0===null)return null;
+  const out=[];let k=k0,len=0;do{const q=pt.get(k);if(out.length)len+=q.distanceTo(out[out.length-1]);out.push(q);k=nx.get(k)}while(k!==undefined&&k!==k0&&out.length<=pt.size);
+  return k===k0&&out.length>2?{out,len:len+out[0].distanceTo(out[out.length-1])}:null}
+function nearby(g,p,rad){const v=g.attributes.position.array,t=g.index.array,id=new Int32Array(v.length/3).fill(-1),V2=[],T=[],q=rad*rad,ok=i=>(v[i*3]-p.x)**2+(v[i*3+1]-p.y)**2+(v[i*3+2]-p.z)**2<q,add=i=>{if(id[i]<0){id[i]=V2.length/3;V2.push(v[i*3],v[i*3+1],v[i*3+2])}return id[i]};for(let i=0;i<t.length;i+=3)if(ok(t[i])&&ok(t[i+1])&&ok(t[i+2]))T.push(add(t[i]),add(t[i+1]),add(t[i+2]));return{attributes:{position:{array:new Float32Array(V2)}},index:{array:T}}}
+function wrap(hit){const full=geoOf(R.part.man),u=new V(0,0,1).cross(hit.n);if(u.lengthSq()<.01)u.set(1,0,0).cross(hit.n);u.normalize();const w=hit.n.clone().cross(u);let g=full;const aimN=hit.n.clone();{const e=full.boundsTree?boxOf([R.part]).getSize(new V()).length()*.015:1;for(let i=0;i<12;i++)aimN.add(snap(hit.p.clone().addScaledVector(u,e*Math.cos(i*Math.PI/6)).addScaledVector(w,e*Math.sin(i*Math.PI/6))).n)}aimN.normalize();
+  const test=(n,d)=>{const c=contour(g,hit.p.clone().addScaledVector(n,d),n);if(!c)return null;let off=1e9;for(const q of c.out)off=Math.min(off,q.distanceToSquared(hit.p));const lean=Math.abs(n.dot(aimN));if(lean>.5)return null;c.cost=c.len*(1+lean*.9)+1.5*Math.sqrt(off);c.n=n;c.d=d;return c};
+  const starts=[];for(let i=0;i<15;i++){const a=i*Math.PI/15,c=test(u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w,Math.sin(a)),0);if(c)starts.push({...c,i})}if(!starts.length)return false;starts.sort((a,b)=>a.cost-b.cost);
+  const pickS=[];for(const c of starts)if(pickS.length<5&&!pickS.some(q=>Math.min(Math.abs(q.i-c.i),15-Math.abs(q.i-c.i))<2))pickS.push(c);let best=starts[0];
+  g=nearby(full,hit.p,starts[0].len*.8);
+  for(let c of pickS){let ds=starts[0].len*.05,an=.2;for(let it=0;it<14&&ds>.15;it++){let up=null;const x=new V().crossVectors(c.n,Math.abs(c.n.z)<.9?new V(0,0,1):new V(1,0,0)).normalize(),y=c.n.clone().cross(x);for(const[n,d]of[[c.n,c.d+ds],[c.n,c.d-ds],...[x,y].flatMap(e=>[an,-an].map(k=>[c.n.clone().addScaledVector(e,k).normalize(),c.d]))]){if(Math.abs(d)>starts[0].len*.2)continue;const q=test(n,d);if(q&&q.len>c.len*.78&&q.cost<(up||c).cost-.01)up=q}if(up)c=up;else{ds*=.5;an*=.5}}if(c.cost<best.cost)best=c}
+  const n=Math.min(24,Math.max(10,Math.round(best.len/14))),o=best.out,step=best.len/n;R.pts=[];let acc=0,next=0;for(let i=0;i<o.length&&R.pts.length<n;i++){const a=o[i],b=o[(i+1)%o.length],L=a.distanceTo(b);while(next<=acc+L&&R.pts.length<n){R.pts.push(snap(a.clone().lerp(b,L?(next-acc)/L:0)));next+=step}acc+=L}
+  R.closed=true;return true}
+function ropeClick(p){if(R.closed)return;
+  if(R.pts.length>2&&dotAt(p)===0)return closeRope();
+  const h=ray(p).intersectObjects(world.children)[0];if(!h)return say('Click on the model itself.');
+  if(R.part&&h.object.userData.p!==R.part)return say('Keep the rope on one part.');
+  R.part=h.object.userData.p;const q=snap(h.point);
+  if(R.kind==='loop')return work('Finding the way round…',()=>{if(wrap(q)){play('place');say('Loop placed. Drag a dot to adjust it.')}else{play('bad');R.part=null;say('No closed loop found there. Try another spot or use the rope.')}drawRope()});
+  R.pts.push(q);drawRope();play('place');say(R.pts.length+' point'+(R.pts.length>1?'s':'')+' placed.')}
+function closeRope(){if(R?.pts.length>2){R.closed=true;drawRope();say('Rope closed. Drag a dot to adjust it, or press Cut here.')}}
+/* show only as many dots as leave the line readable at this zoom */
+function spacing(){const n=R?.pts.length||0;if(!R?.closed||n<8)return 1;let d=0,a=null;for(let i=0;i<=n;i++){const s=R.pts[i%n].p.clone().project(cam),x=s.x*stage.clientWidth/2,y=s.y*stage.clientHeight/2;if(a)d+=Math.hypot(x-a[0],y-a[1]);a=[x,y]}return Math.min(Math.floor(n/6),Math.max(1,Math.ceil(34/(d/n))))}
+orbit.addEventListener('end',()=>{if(R?.closed&&spacing()!==stride)drawRope()});
+function dotAt(p){let best=-1,bd=18;R?.pts.forEach((q,i)=>{if(i%stride)return;const s=q.p.clone().project(cam),d=Math.hypot((s.x+1)/2*stage.clientWidth-p[0],(1-s.y)/2*stage.clientHeight-p[1]);if(d>=bd)return;const far=cam.position.distanceTo(q.p),h=ray(p).intersectObjects(world.children)[0];if(h&&h.distance<far-Math.max(3,far*.015))return;bd=d;best=i});return best}
+function push(i,p){const h=ray(p).intersectObjects(world.children).find(h=>h.object.userData.p===R.part);if(!h)return;const n=R.pts.length,q=snap(h.point),d=q.p.clone().sub(R.pts[i].p);R.pts[i]=q;
+  const w=n>7?Math.max(2,Math.round(n/8)):0;for(let o=1;o<=w;o++)for(const g of [o,-o]){const j=(i+g+n)%n,k=(1+Math.cos(Math.PI*o/(w+1)))/2*.75;R.pts[j]=snap(R.pts[j].p.clone().addScaledVector(d,k))}drawRope()}
+/* Snap to seam: at stations round the loop, walk the surface to both sides, score how deep a valley each spot sits in,
+   then pick the smoothest closed line through the deepest valley. */
+function seamPass(){
+  const P=R.path,cum=[0];for(let i=0;i<P.length;i++)cum.push(cum[i]+P[i].distanceTo(P[(i+1)%P.length]));const len=cum[P.length],N=Math.min(160,Math.max(48,Math.round(len/.8))),reach=Math.min(15,Math.max(1.5,len*.07)),K=12,W=6,h=reach/K,S=2*K+1,at=[];
+  for(let i=0,j=0;i<N;i++){const d=len*i/N;while(cum[j+1]<d)j++;at.push(snap(P[j].clone().lerp(P[(j+1)%P.length],(d-cum[j])/((cum[j+1]-cum[j])||1))))}
+  const spots=[],deep=[];for(let i=0;i<N;i++){const t=at[(i+2)%N].p.clone().sub(at[(i+N-2)%N].p).normalize(),o=at[i],line=new Array(2*(K+W)+1);line[K+W]=o;
+    for(const sg of [1,-1]){let q=o,dir=t.clone().cross(o.n).multiplyScalar(sg).normalize();for(let k=1;k<=K+W;k++){const m=snap(q.p.clone().addScaledVector(dir,h)),mv=m.p.clone().sub(q.p);if(mv.lengthSq()>h*h*.04)dir.lerp(mv.normalize(),.5);dir.addScaledVector(t,-dir.dot(t)).normalize();q=m;line[K+W+sg*k]=q}}
+    spots.push(line.slice(W,W+S));deep.push(Array.from({length:S},(_,k)=>{const c=line[k+W],n=line[k+W-1].n.clone().add(c.n).add(line[k+W+1].n).normalize();const at_w=w=>{const a=line[k+W-w].p.clone().sub(c.p),b=line[k+W+w].p.clone().sub(c.p);return(a.dot(n)+b.dot(n))/(2*w*h)};const v=Math.max((at_w(1)+at_w(2)+at_w(3))/3,(at_w(4)+at_w(6))*.3);return Math.min(1,Math.max(-.3,v))}))}
+  const soft=deep.map((d,i)=>d.map((v,k)=>(deep[(i+N-1)%N][k]+2*v+deep[(i+1)%N][k])/4)),cost=(i,k)=>-soft[i][k]+.06*((k-K)/K)**2;let best=null;
+  for(let s0=0;s0<S;s0++){let c=new Float64Array(S).fill(1e9);c[s0]=cost(0,s0);const from=[];for(let i=1;i<=N;i++){const e=new Float64Array(S).fill(1e9),f=new Int8Array(S);for(let k=0;k<S;k++)for(let g=-2;g<=2;g++){const q=k+g;if(q<0||q>=S)continue;const z=c[q]+.035*g*g+(i<N?cost(i,k):0);if(z<e[k]){e[k]=z;f[k]=q}}from.push(f);c=e}
+    if(!best||c[s0]<best.c){const way=[];let k=s0;for(let i=N;i>0;i--){k=from[i-1][k];way[i-1]=k}best={c:c[s0],way}}}
+  const got=best.way.reduce((a,k,i)=>a+soft[i][k],0)/N,had=soft.reduce((a,d)=>a+d[K],0)/N,hit=best.way.filter((k,i)=>soft[i][k]>.08).length/N,line=best.way.map((k,i)=>spots[i][k]),n=Math.min(N,Math.max(16,Math.min(56,Math.round(len/2))));
+  return{got,had,hit,pts:Array.from({length:n},(_,i)=>line[Math.round(i*N/n)%N])}}
+function toSeam(){if(!R?.closed)return;const keepPts=R.pts;let first=null,r;for(let i=0;i<3;i++){r=seamPass();first??=r;if(i===0&&(r.got<.06||r.hit<.35)){play('bad');return say('No clear crease close to the line. Drag it nearer to one, then press Snap to seam again.')}if(i&&r.got<first.got+.002&&i>1)break;R.pts=r.pts;trace()}
+  play('seam',.6);drawRope();tally();say(Math.round(r.hit*100)>=75?'Snapped to the seam. Drag a dot to adjust it, or press Cut here.':'Followed the seam where there is one, about '+Math.round(r.hit*100)+'% of the way round. Check the rest and drag any dot that is off.')}
+$('seam').onclick=toSeam;
+/* A thin curved sheet through the rope separates only what is inside it. */
+function ropeSlice(man,P,o,planes,src,dry){const pinsW=[];
+  const c=new V(),n=new V();P.forEach((a,i)=>{const b=P[(i+1)%P.length];c.add(a);n.x+=(a.y-b.y)*(a.z+b.z);n.y+=(a.z-b.z)*(a.x+b.x);n.z+=(a.x-b.x)*(a.y+b.y)});c.divideScalar(P.length);if(n.length()<1e-6)return{err:'That rope does not go around anything.'};n.normalize();
+  const toW=new THREE.Matrix4().compose(c,new THREE.Quaternion().setFromUnitVectors(new V(0,0,1),n),new V(1,1,1)),loop=P.map(p=>p.clone().applyMatrix4(toW.clone().invert())).map(p=>[p.x,p.y,p.z]),N=loop.length;
+  for(let i=0;i<N;i++)for(let j=i+2;j<N;j++){if(!i&&j===N-1)continue;const a=loop[i],b=loop[(i+1)%N],e=loop[j],f=loop[(j+1)%N],o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);if(o(a,b,e)*o(a,b,f)<0&&o(e,f,a)*o(e,f,b)<0)return{err:'The rope crosses or folds over itself. Straighten it by dragging the dots, then cut again.'}}
+  /* outside the rope the sheet leaves along the surface normal, so in a crease it runs out through the open gap */
+  const sg=geoOf(src),tree=sg.boundsTree,inv=new THREE.Quaternion().setFromUnitVectors(n,new V(0,0,1)),raw=P.map((p,i)=>{const t=P[(i+2)%N].clone().sub(P[(i+N-2)%N]).normalize(),near=q=>{const h=tree.closestPointToPoint(q);return faceN(sg,h.faceIndex)},a=near(p),b=t.clone().cross(a).normalize(),m=a.clone().multiplyScalar(.5);for(const k of [.5,1,1.5])for(const s of [k,-k])m.add(near(p.clone().addScaledVector(b,s)));return m.normalize().applyQuaternion(inv)}),
+    lean=raw.map((_,i)=>{const m=new V();for(let k=-3;k<=3;k++)m.add(raw[(i+k+N)%N]);return Math.max(-2.5,Math.min(2.5,m.z/Math.max(.05,Math.hypot(m.x,m.y))))});
+  const poly=new M.CrossSection([loop.map(p=>[p[0],p[1]])],'NonZero'),flat=[loop];
+  const H=(x,y)=>{ // mean value interpolation inside the rope, nearest rope height outside
+    if(!inside(flat,x,y)){let bd=1e18,z=0;for(let i=0;i<N;i++){const a=loop[i],b=loop[(i+1)%N],dx=b[0]-a[0],dy=b[1]-a[1],u=Math.min(1,Math.max(0,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),d=(a[0]+dx*u-x)**2+(a[1]+dy*u-y)**2;if(d<bd){bd=d;z=a[2]+(b[2]-a[2])*u+(lean[i]+(lean[(i+1)%N]-lean[i])*u)*Math.sqrt(d)}}return z}
+    const tn=new Float64Array(N),rr=new Float64Array(N);for(let i=0;i<N;i++){const a=loop[i],b=loop[(i+1)%N],ax=a[0]-x,ay=a[1]-y,bx=b[0]-x,by=b[1]-y;rr[i]=Math.hypot(ax,ay);if(rr[i]<1e-4)return a[2];const cr=ax*by-ay*bx,dt=ax*bx+ay*by,l=rr[i]*Math.hypot(bx,by);if(Math.abs(cr)<1e-9&&dt<0)return(a[2]+b[2])/2;tn[i]=Math.abs(cr)<1e-12?0:(l-dt)/cr}
+    let w=0,z=0;for(let i=0;i<N;i++){const k=(tn[(i+N-1)%N]+tn[i])/rr[i];w+=k;z+=k*loop[i][2]}return Math.abs(w)<1e-12?0:z/w};
+  const b=poly.bounds(),span=Math.max(b.max[0]-b.min[0],b.max[1]-b.min[1]),sheet=(grow,z0,z1)=>(grow?poly.offset(grow,'Round'):poly).extrude(z1-z0).refineToLength(Math.max(.8,span/28)).warp(v=>{v[2]+=z0+H(v[0],v[1])});
+  let m=man.transform(matOf(toW.clone().invert())),grow=0,loose=false;const above=dry?null:sheet(0,.03,.4),below=dry?null:sheet(0,-.4,-.03);
+  /* widen the sheet until it clears everything the rope goes round */
+  if(!dry)for(const k of [.6,1.2,2.5,5,10]){const layer=m.intersect(sheet(k,-.15,.15)),inner=sheet(k-.25,-.3,.3),core=poly.area()*.3*.004;if(layer.decompose().every(q=>q.intersect(above.add(below)).volume()<core*.02||q.subtract(inner).volume()<1e-4)){grow=k;break}}
+  if(!grow){grow=4;loose=true}
+  const high=dry?null:sheet(grow,-.25,60),deepDown=dry?null:sheet(grow,-60,.25),solidM=m;
+  const pu=[],cu=[],cl=[],dow=[];let made=0;
+  if(o.type!=='none'){const zs=loop.map(p=>p[2]),full=o.l+o.c+3,z0=Math.min(...zs)-full,z1=Math.max(...zs)+full,K=Math.min(40,Math.max(10,Math.ceil((z1-z0)/2))),cuts=[];for(let i=0;i<=K;i++){const z=z0+(z1-z0)*i/K;cuts.push([z,solidM.slice(z)])}
+    for(const k of [1,.8,.6,.45]){if(o.type==='magnet'&&k<1)break;
+      const rad=o.d/2*k,h=Math.max(1,o.l*Math.max(k,.6)),Q=rad*(o.seg===4&&o.type!=='magnet'?1.42:1.1)+o.c+1.2,seg=o.type==='magnet'?48:o.seg,safe=poly.offset(-Q,'Round');if(safe.isEmpty())continue;
+      const lev=cuts.map(([z,s])=>[z,s.offset(-Q,'Round').toPolygons()]),relief=(x,y,z)=>{let e=0;for(let i=0;i<8;i++)e=Math.max(e,Math.abs(H(x+Q*Math.cos(i*Math.PI/4),y+Q*Math.sin(i*Math.PI/4))-z));return e};
+      const gap=(z1-z0)/K,ok=(x,y)=>{const z=H(x,y),e=relief(x,y,z);if(e>h*.6||!clear(new V(x,y,z).applyMatrix4(toW),n,Q,o,planes))return false;const d=h+o.c+1.2+(o.type==='peg'?0:e),lo=o.type==='peg'?z-2-e:z-d;return lev.every(([a,g])=>a<lo-gap/2||a>z+d+gap/2||inside(g,x,y))};
+      spread.gap=Q*2;const pts=spread(safe,o.n,ok);if(!pts.length)continue;
+      for(const[x,y]of pts){const z=H(x,y),e=relief(x,y,z)+.2;if(dry){pinsW.push({pos:new V(x,y,z).applyMatrix4(toW),axis:n,r:rad,h});continue}
+        if(o.type==='peg'){pu.push(prism(rad,h,seg,true).translate(x,y,z).add(prism(rad,2.4+e,seg).translate(x,y,z-2-e)));cu.push(prism(rad+o.c,h+o.c+e,seg).translate(x,y,z-e))}
+        else{const s=prism(rad+o.c,h+o.c/2+e,seg);cu.push(s.translate(x,y,z-e));cl.push(s.rotate(180,0,0).translate(x,y,z+e));if(o.type==='dowel')dow.push([rad,h*2-.4,seg])}}
+      made=pts.length;break}
+  if(dry)return{pins:pinsW};m=m.subtract(sheet(grow,-.012,.012));const J=M.Manifold.union;if(cu.length)m=m.subtract(J(cu).intersect(high));if(cl.length)m=m.subtract(J(cl).intersect(deepDown));if(pu.length)m=m.add(J(pu))}
+  else m=m.subtract(sheet(grow,-.012,.012));
+  const t=matOf(toW);return{man:m.transform(t),above:above.transform(t),below:below.transform(t),loose,dowels:dow,made,missed:o.type!=='none'&&!made?1:0}}
+/* Make every rope cut on one part together, then see what comes free. Cuts that free nothing are left out. */
+function ropesCut(man,list,o,zonesFor){
+  let use=list.map((j,i)=>({j,i})),errs=[];
+  while(use.length){let cur=man;const done=[];for(const x of use){const r=ropeSlice(cur,x.j.path,o,zonesFor(x.j),man);if(r.err){errs.push(r.err);continue}cur=r.man;done.push({...x,r})}if(!done.length)break;
+    const bits=cur.decompose().filter(q=>Math.abs(q.volume())>.01),side=done.map(()=>[[-1,0],[-1,0]]),own=new Set();
+    bits.forEach((q,b)=>{if(q.volume()<0)return;done.forEach((x,k)=>[x.r.above,x.r.below].forEach((probe,s)=>{const v=q.intersect(probe).volume();if(v>side[k][s][1])side[k][s]=[b,v];if(v>probe.volume()*.04)own.add(b)}))});
+    const bad=done.filter((x,k)=>side[k][0][0]===side[k][1][0]);
+    if(bad.length){errs.push(...bad.map(x=>x.r.loose?'The line does not close cleanly around the limb. Drag any dot that has slipped onto a neighboring shape, then cut again.':'stuck'));use=done.filter(x=>!bad.includes(x)).map(({j,i})=>({j,i}));continue}
+    const heads=[...own].map(b=>({m:[bits[b]],v:bits[b].volume(),box:bits[b].boundingBox()})).sort((a,b)=>b.v-a.v);bits.forEach((q,b)=>{if(own.has(b))return;const z=q.boundingBox(),h=heads.filter(k=>[0,1,2].every(i=>k.box.min[i]<=z.min[i]+.01&&k.box.max[i]>=z.max[i]-.01)).pop()||heads[0];h.m.push(q)});
+    return{parts:heads.map(h=>h.m.length>1?M.Manifold.compose(h.m):h.m[0]),n:done.length,errs,dowels:done.flatMap(x=>x.r.dowels),made:done.reduce((a,x)=>a+x.r.made,0),missed:done.reduce((a,x)=>a+x.r.missed,0)}}
+  return{parts:null,n:0,errs}}
+
+/* where a plane meets the model, as loose segments */
+function crossing(pos,quat,lim,only){const n=new V(0,0,1).applyQuaternion(quat),d=pos.dot(n)+1e-5,out=[],L2=lim*lim;for(const p of parts){if(p.name.startsWith('Dowels')||(only&&p.id!==only))continue;const g=geoOf(p.man),v=g.attributes.position.array,t=g.index.array,N=v.length/3,s=new Float32Array(N);for(let i=0;i<N;i++)s[i]=v[i*3]*n.x+v[i*3+1]*n.y+v[i*3+2]*n.z-d;
+  for(let i=0;i<t.length;i+=3){const a=t[i],b=t[i+1],c=t[i+2],A=s[a]>0,B=s[b]>0,C=s[c]>0;if(A===B&&B===C)continue;const q=[];for(const[x,y,X,Y]of[[a,b,A,B],[b,c,B,C],[c,a,C,A]])if(X!==Y){const u=s[x]/(s[x]-s[y]);q.push(v[x*3]+(v[y*3]-v[x*3])*u,v[x*3+1]+(v[y*3+1]-v[x*3+1])*u,v[x*3+2]+(v[y*3+2]-v[x*3+2])*u)}if(!lim||(q[0]-pos.x)**2+(q[1]-pos.y)**2+(q[2]-pos.z)**2<L2)out.push(...q)}}return out}
+let lineKey='';const lit=(segs,mats)=>{if(!segs.length)return;const g=new LineSegmentsGeometry();g.setPositions(segs);mats.forEach((m,i)=>{const o=new LineSegments2(g,m);o.renderOrder=3+i;o.frustumCulled=false;lineG.add(o)})};
+function cutLine(){lineG.visible=cutter.visible||(!!R&&queueG.visible);if(!lineG.visible||!parts.length){if(!parts.length&&lineKey){lineKey='';for(const o of [...lineG.children]){o.geometry.dispose();lineG.remove(o)}}return}
+  const lim=$('lim').checked?Math.max(1,num('rad')):0,only=$('onlysel').checked?sel:null,k=[tag(parts),cutter.visible,...cutter.position.toArray(),...cutter.quaternion.toArray(),lim,only,queue.map(tag)].join();if(k===lineKey)return;lineKey=k;for(const o of [...lineG.children]){o.geometry.dispose();lineG.remove(o)}
+  for(const q of queue)if(q.kind==='plane'){q.seg??=crossing(q.pos,q.quat,q.lim,q.only);lit(q.seg,savedBeam)}if(cutter.visible)lit(crossing(cutter.position,cutter.quaternion,lim,only),hotBeam)}
+
+/* ---------- joints ---------- */
+const opts=()=>({type:$('jt').value,d:Math.max(1,num('jd')),l:Math.max(1,num('jl')),c:Math.max(0,num('jc')),n:Math.min(12,Math.max(1,Math.round(num('jn')))),seg:+$('js').value});
+function inside(polys,x,y){let r=false;for(const p of polys)for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r}return r}
+function spread(cs,n,okPt){const b=cs.bounds(),polys=cs.toPolygons(),w=b.max[0]-b.min[0],h=b.max[1]-b.min[1],st=Math.max(w,h)/44||1,c=[];
+  for(let x=b.min[0]+st/4;x<=b.max[0];x+=st)for(let y=b.min[1]+st/4;y<=b.max[1];y+=st)if(inside(polys,x,y)&&okPt(x,y))c.push([x,y]);
+  if(!c.length)return[];const mx=c.reduce((s,p)=>s+p[0],0)/c.length,my=c.reduce((s,p)=>s+p[1],0)/c.length,D=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const near=c.reduce((a,p)=>D(p,[mx,my])<D(a,[mx,my])?p:a);if(n===1)return[near];
+  const out=[c.reduce((a,p)=>D(p,near)>D(a,near)?p:a)];while(out.length<n){let best=null,bd=0;for(const p of c){const d=Math.min(...out.map(q=>D(p,q)));if(d>bd){bd=d;best=p}}if(!best||bd<spread.gap)break;out.push(best)}return out}
+const prism=(r,h,seg,tip)=>{if(seg===1)return prism(r,h,48,tip).trimByPlane([-1,0,0],num('jd')*.2-r);const k=seg===4?Math.SQRT2:seg===6?1.1:1,t=tip?Math.min(h*.2,r*.35):0;let a=M.Manifold.cylinder(h-t,r*k,r*k,seg);if(t)a=a.add(M.Manifold.cylinder(t,r*k,(r-t*.7)*k,seg).translate(0,0,h-t));return seg===4?a.rotate(0,0,45):a};
+/* Where joints fit. upAt and lowAt give the cross-section a distance above or below the cut. */
+const ringOf=(r,o)=>r*(o.seg===4&&o.type!=='magnet'?1.42:1.1)+o.c+1.2;
+function roomPolys(r,h,o,upAt,lowAt){const deep=h+o.c+1.2,R=ringOf(r,o);return[.25,.5,.75,1].flatMap(f=>[upAt(deep*f),lowAt(deep*f)]).map(s=>s.offset(-R,'Round').toPolygons())}
+function placePins(face,upAt,lowAt,o,keep,use=()=>true){const pins=[];let missed=0;
+  for(const isl of face.decompose()){if(isl.area()<4||!use(isl))continue;let done=false;
+    for(const k of [1,.8,.6,.45]){if(o.type==='magnet'&&k<1)break;const r=o.d/2*k,h=Math.max(1,o.l*(k<1?Math.max(k,.6):1)),R=ringOf(r,o),deep=h+o.c+1.2;
+      let safe=isl;for(const f of [.25,.5,.75,1])safe=safe.intersect(upAt(deep*f)).intersect(lowAt(deep*f));safe=safe.offset(-R,'Round');if(safe.isEmpty())continue;
+      spread.gap=R*2;const pts=spread(safe,o.n,(x,y)=>keep(x,y,R));if(!pts.length)continue;pins.push(...pts.map(([x,y])=>({x,y,r,h})));done=true;break}
+    if(!done)missed++}
+  return{pins,missed}}
+/* up and low meet at z=0. Returns both with joints, plus loose dowels. Fixed pins were moved by hand. */
+function joint(up,low,o,keep,fixed){
+  const res={up,low,dowels:[],made:0,missed:0};if(o.type==='none')return res;
+  const face=up.slice(.03).intersect(low.slice(-.03));if(face.isEmpty())return res;const upAt=h=>up.slice(h),lowAt=h=>low.slice(-h);
+  let add=[],cutU=[],cutL=[],pins;
+  if(fixed)pins=fixed.filter(q=>roomPolys(q.r,q.h,o,upAt,lowAt).every(g=>inside(g,q.x,q.y))&&keep(q.x,q.y,ringOf(q.r,o)));else{const a=placePins(face,upAt,lowAt,o,keep);pins=a.pins;res.missed=a.missed}
+  const seg=o.type==='magnet'?48:o.seg;
+  for(const{x,y,r,h}of pins){
+    if(o.type==='peg'){add.push(prism(r,h,seg,true).translate(x,y,0).add(prism(r,Math.min(h,2),seg).translate(x,y,-Math.min(h,2))));cutU.push(prism(r+o.c,h+o.c+.1,seg).translate(x,y,-.1))}
+    else{const s=prism(r+o.c,h+o.c/2+.1,seg);cutU.push(s.translate(x,y,-.1));cutL.push(s.rotate(180,0,0).translate(x,y,.1));if(o.type==='dowel')res.dowels.push([r,h*2-.4,seg])}}
+  res.made=pins.length;const U=M.Manifold.union;
+  if(cutU.length)res.up=up.subtract(U(cutU));if(cutL.length)res.low=low.subtract(U(cutL));if(add.length)res.low=res.low.add(U(add));
+  return res}
+const matOf=m=>Array.from(m.elements);
+const clear=(w,ax,R,o,planes)=>{const L=o.l+o.c+1.5,q=[-L,0,L].map(k=>w.clone().addScaledVector(ax,k));return planes.every(k=>{if(k.c&&q.every(a=>a.distanceTo(k.c)>k.rad+R))return true;const s=q.map(a=>a.dot(k.n)-k.d);return s.every(a=>a*s[0]>0&&Math.abs(a)>R+.5+(k.t||0))})};
+function slicePart(p,pos,quat,o,planes=[],lim=0,fixed=null){
+  const toW=new THREE.Matrix4().compose(pos,quat,new V(1,1,1)),toL=toW.clone().invert();
+  let [up,low]=p.man.transform(matOf(toL)).splitByPlane([0,0,1],0);if(up.isEmpty()||low.isEmpty()||up.volume()<.01||low.volume()<.01)return null;
+  if(lim){const disc=M.CrossSection.circle(lim,48),hit=[],rest=[];for(const q of up.decompose())(q.slice(.03).intersect(disc).isEmpty()?rest:hit).push(q);if(!hit.length)return null;up=M.Manifold.compose(hit);if(rest.length)low=low.add(M.Manifold.compose(rest))}
+  const ax=new V(0,0,1).applyQuaternion(quat),keep=(x,y,R)=>clear(new V(x,y,0).applyMatrix4(toW),ax,R,o,planes);
+  const j=joint(up,low,o,keep,fixed),t=matOf(toW);return{up:j.up.transform(t),low:j.low.transform(t),dowels:j.dowels,made:j.made,missed:j.missed}}
+function dowelPart(ds){const b=boxOf(parts),items=ds.map(([r,h,s],i)=>prism(r,h,s).translate(b.max.x+20+Math.floor(i/10)*(r*2+6),b.min.y+(i%10)*(r*2+6),b.min.z));return mk(M.Manifold.compose(items),'Dowels × '+ds.length)}
+const report=(n,made,missed,type)=>{const w=type==='magnet'?'magnet socket':type==='dowel'?'dowel':'peg';return (n===1?'Cut made':n+' cuts made')+(made?` with ${made} ${w}${made===1?'':'s'}`:'')+'.'+(missed&&type!=='none'?` ${missed===1?'One spot was':missed+' spots were'} too thin for a ${w}, so glue there.`:'')+' Drag a part to look at it, or save.'}
+/* Peg preview: worked out shortly after the line stops moving. On straight cuts pegs can be dragged. */
+let PV=null,EDIT=null,pvWait=null,pvT=0,tug=null;const pegG=new THREE.Group();scene.add(pegG);
+const pegGlow=(c,a)=>new THREE.ShaderMaterial({transparent:true,depthTest:false,uniforms:{c:{value:new THREE.Color(c)},a:{value:a}},vertexShader:'varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}',fragmentShader:'uniform vec3 c;uniform float a;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(mix(c*.55,mix(c,vec3(1.),.35),f*f),a*(.42+.58*f));}'});
+const pegM=[pegGlow(0x1cf2dd,.85),pegGlow(0xff4a3a,1),pegGlow(0x9ffff5,1)],pegEdge=new THREE.LineBasicMaterial({color:0xc8fffa,transparent:true,opacity:.9,depthTest:false});
+const pvKey=()=>{const f=v=>v.toArray().map(x=>x.toFixed(3)).join(),o=opts();return[tag(parts),Object.values(o).join(),queue.map(tag).join(),R?'R'+R.pts.map(q=>f(q.p)).join(';'):f(cutter.position)+f(cutter.quaternion)+($('lim').checked?num('rad'):0)+($('onlysel').checked?sel:'')].join('|')};
+const handPins=()=>{const k=pvKey();return EDIT?.key===k?EDIT.pins:$('lim').checked&&PV?.key===k&&!R?Object.fromEntries(PV.sets.map(q=>[q.id,q.pins])):null};
+function pegWatch(){const on=parts.length&&$('busy').hidden&&!lining&&!giz.dragging&&world.scale.x===1&&$('jt').value!=='none'&&(R?R.closed&&grab<0:cutter.visible)&&!aside.size&&+$('explode').value===0,k=on?pvKey():null;
+  if(PV&&(PV.key!==k||PV.edit!==EDIT)){PV=null;for(const o of [...pegG.children]){o.children[0].geometry.dispose();o.geometry.dispose();pegG.remove(o)}}if(!k){pvWait=null;clearTimeout(pvT);return}if(PV||pvWait===k)return;pvWait=k;clearTimeout(pvT);pvT=setTimeout(()=>{pvWait=null;if($('busy').hidden&&pvKey()===k){try{makePreview(k)}catch(e){console.error(e)}try{freeTemps()}catch{}draw()}},280)}
+function makePreview(key){const o=opts(),zs=queue.map(zone);PV={key,edit:EDIT,sets:[]};
+  if(R){const r=ropeSlice(R.part.man,R.path,o,zs,R.part.man,true);for(const q of r.pins||[])ghost(q,q.pos,q.axis,o);return}
+  const pos=cutter.position,quat=cutter.quaternion,toW=new THREE.Matrix4().compose(pos,quat,new V(1,1,1)),toL=toW.clone().invert(),ax=normal(),lim=$('lim').checked?Math.max(1,num('rad')):0,disc=lim?M.CrossSection.circle(lim,48):null;
+  for(const p of parts){if(p.name.startsWith('Dowels')||($('onlysel').checked&&p.id!==sel))continue;const b=p.man.boundingBox(),c=new V((b.min[0]+b.max[0])/2,(b.min[1]+b.max[1])/2,(b.min[2]+b.max[2])/2),e=new V(b.max[0],b.max[1],b.max[2]).sub(c);if(Math.abs(c.sub(pos).dot(ax))>Math.abs(ax.x)*e.x+Math.abs(ax.y)*e.y+Math.abs(ax.z)*e.z)continue;
+    const m=p.man.transform(matOf(toL)),memo=new Map(),at=z=>{const k=z.toFixed(3);if(!memo.has(k))memo.set(k,m.slice(z));return memo.get(k)},up=h=>at(h),low=h=>at(-h),keep=(x,y,Q)=>clear(new V(x,y,0).applyMatrix4(toW),ax,Q,o,zs),face=at(.03).intersect(at(-.03));
+    const pins=EDIT?.key===key&&EDIT.pins[p.id]||placePins(face,up,low,o,keep,lim?i=>!i.intersect(disc).isEmpty():undefined).pins,set={id:p.id,pins,toW,toL,ax,rooms:new Map(),keep};
+    for(const q of pins){const k=q.r+'_'+q.h;if(!set.rooms.has(k))set.rooms.set(k,roomPolys(q.r,q.h,o,up,low));ghost(q,new V(q.x,q.y,0).applyMatrix4(toW),ax,o,set)}PV.sets.push(set)}}
+function ghost(q,pos,ax,o,set){const two=o.type!=='peg',len=two?q.h*2:q.h,g=new THREE.CylinderGeometry(q.r,q.r,len,o.type==='magnet'?40:o.seg===1?32:o.seg);if(o.seg===4&&o.type!=='magnet'){g.scale(1.414,1,1.414);g.rotateY(Math.PI/4)}g.rotateX(Math.PI/2);if(!two)g.translate(0,0,len/2);const w=new THREE.Mesh(g,pegM[0]);w.quaternion.setFromUnitVectors(new V(0,0,1),ax);w.position.copy(pos);w.renderOrder=9;w.userData={q,set};const ed=new THREE.LineSegments(new THREE.EdgesGeometry(g,30),pegEdge);ed.renderOrder=10;ed.raycast=()=>{};w.add(ed);pegG.add(w)}
+const pegAt=p=>PV&&!R&&pegG.visible?ray(p).intersectObjects(pegG.children)[0]?.object:null;
+function tugTo(p){const{o,plane}=tug,{q,set}=o.userData,w=ray(p).ray.intersectPlane(plane,new V());if(!w)return;const l=w.clone().applyMatrix4(set.toL);tug.off??={x:q.x-l.x,y:q.y-l.y};l.x+=tug.off.x;l.y+=tug.off.y;tug.x=l.x;tug.y=l.y;tug.on=true;const others=set.pins.every(z=>z===q||Math.hypot(z.x-l.x,z.y-l.y)>z.r+q.r+1.5);tug.ok=others&&set.rooms.get(q.r+'_'+q.h).every(g=>inside(g,l.x,l.y))&&set.keep(l.x,l.y,ringOf(q.r,opts()));o.position.copy(new V(l.x,l.y,0).applyMatrix4(set.toW));o.material=pegM[tug.ok?2:1];draw()}
+function tugEnd(){if(!tug)return;const{o,on,ok,x,y}=tug,{q,set}=o.userData;tug=null;orbit.enabled=true;giz.enabled=true;o.material=pegM[0];
+  if(on&&ok){const pins=Object.fromEntries(PV.sets.map(z=>[z.id,z.pins.map(v=>v===q?{...v,x,y}:v)]));const n=pins[set.id][set.pins.indexOf(q)];for(const z of PV.sets)z.pins=pins[z.id];for(const g of pegG.children){const i=g.userData;if(i.q===q)i.q=n;else i.q=i.set.pins.find(v=>v.x===i.q.x&&v.y===i.q.y&&v.r===i.q.r)||i.q}PV.edit=EDIT={key:PV.key,pins};play('place');say('Peg moved. Press Cut here when it looks right.')}
+  else{o.position.copy(new V(q.x,q.y,0).applyMatrix4(set.toW));if(on){play('bad');say('The wall is too thin there, so the peg went back.')}}draw()}
+
+/* After a cut: a laser runs round the cut, then the parts slide open. Any press skips it. */
+let showId=0,encore=null;const laserG=new THREE.Group();scene.add(laserG);
+const glowMap=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'#fff');g.addColorStop(.1,'#e8fffc');g.addColorStop(.24,'#1cf2ddb0');g.addColorStop(.55,'#1cf2dd30');g.addColorStop(1,'#1cf2dd00');x.fillStyle=g;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)})();
+const spark=new THREE.Sprite(new THREE.SpriteMaterial({map:glowMap,transparent:true,depthTest:false,blending:THREE.AdditiveBlending}));spark.renderOrder=12;
+const clearLaser=()=>{for(const o of [...laserG.children]){if(o!==spark)o.geometry.dispose();laserG.remove(o)}};
+function endShow(){if(!showId)return;showId=0;clearLaser();if(spreadNow!==1){spreadNow=1;explode()}draw()}
+function finale(lines){$('explode').value=22;if(matchMedia('(prefers-reduced-motion:reduce)').matches||!lines.length){spreadNow=1;explode();frame();return}
+  spreadNow=0;explode();encore=()=>{const id=showId=performance.now(),side=new V(1,0,0).applyQuaternion(cam.quaternion),n=lines.length/6,order=Array.from({length:n},(_,i)=>i),key=i=>lines[i*6]*side.x+lines[i*6+1]*side.y+lines[i*6+2]*side.z;order.sort((a,b)=>key(a)-key(b));const seg=order.flatMap(i=>lines.slice(i*6,i*6+6)),g=new LineSegmentsGeometry();g.setPositions(seg);savedBeam.forEach((m,i)=>{const o=new LineSegments2(g,m);o.renderOrder=8+i;o.frustumCulled=false;laserG.add(o)});spark.scale.setScalar(boxOf(parts).getSize(new V()).length()*.13);laserG.add(spark);
+    (function f(now){if(showId!==id)return;const a=Math.min(1,(now-id)/620),b=Math.min(1,Math.max(0,(now-id-560)/720));g.instanceCount=Math.max(1,Math.round(n*a));const k=(g.instanceCount-1)*6;spark.position.set(seg[k],seg[k+1],seg[k+2]);spark.visible=a<1;if(b>0&&!f.moved){f.moved=true;frame()}if(b>0){spreadNow=1-(1-b)**3;laserG.visible=false;explode()}else laserG.visible=true;draw();if(b<1)requestAnimationFrame(f);else{laserG.visible=true;spreadNow=1;showId=0;clearLaser();explode()}})(id)}}
+/* Saved cuts wait in a list, then all are made together. Ropes go first, full planes last. */
+let queue=[],queueFor=null;const queueG=new THREE.Group();scene.add(queueG);
+const qLine=new THREE.LineBasicMaterial({color:0x1cf2dd}),qSheet=new THREE.MeshBasicMaterial({color:0x1cf2dd,transparent:true,opacity:.04,side:2,depthWrite:false}),qTube=new THREE.MeshBasicMaterial({color:0x1cf2dd});
+const planeJob=()=>({kind:'plane',pos:cutter.position.clone(),quat:cutter.quaternion.clone(),lim:$('lim').checked?Math.max(1,num('rad')):0,only:$('onlysel').checked?sel:null,pins:handPins()});
+const same=(a,b)=>a.kind===b.kind&&a.kind==='plane'&&a.lim===b.lim&&a.only===b.only&&a.pos.clone().sub(b.pos).length()<.05&&Math.abs(a.quat.dot(b.quat))>.999999;
+const now=()=>R?(R.closed?{kind:'rope',path:R.path.map(p=>p.clone())}:null):planeJob();
+function pending(){const j=now();return j&&!(queue.length&&queue.some(q=>same(q,j)))?[...queue,j]:[...queue]}
+function tally(){const n=pending().length;$('cut').textContent=queue.length?'Make '+n+' cut'+(n===1?'':'s'):'Cut here';$('cut').disabled=!parts.length||!n;$('addcut').disabled=!parts.length||!now()||n===queue.length;const done=parts.length>1&&!R&&!queue.length&&(+$('explode').value>0||aside.size>0);$('cut').hidden=$('addcut').hidden=done;$('again').hidden=$('savep').hidden=!done}
+function showQueue(){for(const o of [...queueG.children]){o.geometry.dispose();queueG.remove(o)}const ul=$('saved');ul.replaceChildren();ul.hidden=!queue.length;
+  queue.forEach((q,i)=>{const li=document.createElement('li'),x=document.createElement('button');li.append('Cut '+(i+1)+': '+(q.kind==='rope'?'rope':q.lim?'circle':'straight'));x.textContent='Remove';x.setAttribute('aria-label','Remove cut '+(i+1));x.onclick=()=>{queue.splice(i,1);showQueue()};li.append(x);ul.append(li);
+    if(q.kind==='rope'){const c=new THREE.CurvePath();q.path.forEach((p,k)=>c.add(new THREE.LineCurve3(p,q.path[(k+1)%q.path.length])));queueG.add(new THREE.Mesh(new THREE.TubeGeometry(c,q.path.length*2,boxOf(parts).getSize(new V()).length()*.0022,6,true),qTube))}
+    else{const z=sheet.scale.x,g=q.lim?new THREE.CircleGeometry(q.lim,64):new THREE.PlaneGeometry(z,z);for(const o of [new THREE.Mesh(g,qSheet),new THREE.LineSegments(new THREE.EdgesGeometry(g),qLine)]){o.position.copy(q.pos);o.quaternion.copy(q.quat);queueG.add(o)}}});tally();draw()}
+function addCut(){const j=now();if(!j)return;if(j.kind==='plane'&&$('onlysel').checked&&!sel)return say('Select a part first, or untick "Only cut the selected part".');queue.push(j);if(R)ropeMode(R.kind);showQueue();say('Cut '+queue.length+' saved, shown in turquoise. Place the next one, or press '+$('cut').textContent+'.')}
+$('addcut').onclick=addCut;giz.addEventListener('objectChange',tally);
+function zone(j){if(j.kind==='plane'){const n=new V(0,0,1).applyQuaternion(j.quat);return{n,d:j.pos.dot(n),...(j.lim?{c:j.pos,rad:j.lim+2}:{})}}
+  const c=new V(),n=new V(),P=j.path;P.forEach((a,i)=>{const b=P[(i+1)%P.length];c.add(a);n.x+=(a.y-b.y)*(a.z+b.z);n.y+=(a.z-b.z)*(a.x+b.x);n.z+=(a.x-b.x)*(a.y+b.y)});c.divideScalar(P.length);n.normalize();const d=c.dot(n);return{n,d,c,rad:Math.max(...P.map(p=>p.distanceTo(c)))+2,t:Math.max(...P.map(p=>Math.abs(p.dot(n)-d)))}}
+const dowels=p=>p.name.startsWith('Dowels');
+function newName(p,list){const b=p.base||p.name;let i=1;while(list.some(q=>q.name===b+' '+i))i++;return b+' '+i}
+function child(man,p,name,color,list=[]){const used=new Set(list.map(q=>q.color)),c=mk(man,name,color??COLORS.find(k=>!used.has(k)));c.base=p.base||p.name;c.root=p.root||p.id;return c}
+function divide(bits,i,r){const p=bits[i],[big,small]=r.low.volume()>=r.up.volume()?[r.low,r.up]:[r.up,r.low],rest=bits.filter(q=>q!==p),A=child(big,p,p.base?p.name:p.name+' 1',p.color);rest.push(A);const B=child(small,p,newName(A,rest),undefined,rest);bits.splice(i,1,A,B)}
+function cutNow(){
+  if(!R&&$('onlysel').checked&&!sel&&!queue.length)return say('Select a part first, or untick "Only cut the selected part".');
+  const o=opts(),jobs=pending().map(j=>({...j,z:zone(j)})).sort((a,b)=>(a.kind==='rope'?0:a.lim?1:2)-(b.kind==='rope'?0:b.lim?1:2)),bits=[...parts],ds=[];let n=0,made=0,missed=0,bad=[];const others=j=>jobs.filter(k=>k!==j).map(k=>k.z),byPart=new Map();
+  for(const j of jobs)if(j.kind==='rope'){let best=null,bd=1e9;for(const p of bits){if(dowels(p))continue;const T=geoOf(p.man).boundsTree;let d=0;for(let k=0;k<12;k++)d+=T.closestPointToPoint(j.path[Math.floor(k*j.path.length/12)]).distance;if(d<bd){bd=d;best=p}}byPart.set(best,[...(byPart.get(best)||[]),j])}
+  for(const[p,list]of byPart){const r=ropesCut(p.man,list,o,others);bad.push(...r.errs);if(!r.parts)continue;n+=r.n;made+=r.made;missed+=r.missed;ds.push(...r.dowels);const rest=bits.filter(q=>q!==p),out=r.parts.map((m,i)=>{const c=child(m,p,i?newName(p,rest):p.base?p.name:p.name+' 1',i?undefined:p.color,rest);rest.push(c);return c});bits.splice(bits.indexOf(p),1,...out)}
+  const stuck='That piece is still attached somewhere else, such as through the other leg or where a hand touches the body. Press "Save this cut, add another", place a line at the other spot, then make the cuts together.';
+  for(const j of jobs){const zs=jobs.filter(k=>k!==j).map(k=>k.z);let hit=false;const took=r=>{hit=true;made+=r.made;missed+=r.missed;ds.push(...r.dowels)};
+    if(j.kind==='rope')continue;
+    {for(let i=bits.length-1;i>=0;i--){const p=bits[i];if(dowels(p)||(j.only&&p.id!==j.only&&p.root!==j.only))continue;const r=slicePart(p,j.pos,j.quat,o,zs,j.lim,j.pins?.[p.id]||j.pins?.[p.root]);if(r){took(r);divide(bits,i,r)}}if(!hit){bad.push('The cut does not go through the model. Move it and try again.');continue}}
+    n++}
+  bad=bad.map(e=>e==='stuck'?stuck:e);if(!n){play('bad');return say(bad[0])}play('cut',.6);
+  const lines=jobs.flatMap(j=>j.kind==='rope'?j.path.flatMap((q,i)=>[...q.toArray(),...j.path[(i+1)%j.path.length].toArray()]):j.seg||crossing(j.pos,j.quat,j.lim,j.only));
+  if(ds.length)bits.push(dowelPart(ds));if(R)ropeMode(null);commit(bits);finale(lines);say((bad.length?bad.length+' of '+jobs.length+' cuts could not be made. '+(bad[0]===stuck?'A piece there is still attached elsewhere. ':''):'')+report(n,made,missed,o.type))}
+function autoCut(){
+  const autoLines=[],o=opts(),s=size(),room=o.type==='peg'?o.l+1:1;let next=[],ds=[],made=0,missed=0,n=0;
+  for(const p of parts){const b=boxOf([p]),d=b.getSize(new V());if(fits(d)||p.name.startsWith('Dowels')){next.push(p);continue}
+    const planes=[];for(const a of [0,1,2]){const L=d.getComponent(a);if(L<=s[a])continue;const k=Math.ceil(L/Math.max(10,s[a]-room));for(let i=1;i<k;i++)planes.push([a,b.min.getComponent(a)+L*i/k])}
+    let bits=[p.man];
+    planes.forEach(([a,v],i)=>{const out=[],nn=new V().setComponent(a,1),q=new THREE.Quaternion().setFromUnitVectors(new V(0,0,1),nn),pos=b.getCenter(new V()).setComponent(a,v);autoLines.push([pos,q]);
+      for(const m of bits){const r=slicePart({man:m},pos,q,o,planes.filter((_,j)=>j!==i).map(([a,d])=>({n:new V().setComponent(a,1),d})));if(!r){out.push(m);continue}n++;made+=r.made;missed+=r.missed;ds.push(...r.dowels);out.push(r.low,r.up)}bits=out});
+    bits.forEach(m=>next.push(child(m,p,newName(p,next),undefined,next)))}
+  if(!n)return say('Everything already fits the printer.');play('cut',.6);
+  if(ds.length)next.push(dowelPart(ds));const lines=autoLines.flatMap(([q,v])=>crossing(q,v,0,null));commit(next);finale(lines);say(report(n,made,missed,o.type))}
+
+/* ---------- import ---------- */
+function weld(pos){ // Float32 triangle soup -> indexed, degenerate triangles dropped
+  const n=pos.length/3;let mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];for(let i=0;i<pos.length;i++){const k=i%3;if(pos[i]<mn[k])mn[k]=pos[i];if(pos[i]>mx[k])mx[k]=pos[i]}
+  const q=1/(Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])*2e-6||1e-6);let cap=1;while(cap<n*2)cap*=2;
+  const tab=new Int32Array(cap).fill(-1),key=new Int32Array(n*3),vert=new Float32Array(n*3),id=new Uint32Array(n);let c=0;
+  for(let i=0;i<n;i++){const a=Math.round((pos[i*3]-mn[0])*q),b=Math.round((pos[i*3+1]-mn[1])*q),d=Math.round((pos[i*3+2]-mn[2])*q);let h=(Math.imul(a,73856093)^Math.imul(b,19349663)^Math.imul(d,83492791))&(cap-1);
+    for(;;){const t=tab[h];if(t<0){tab[h]=c;key[c*3]=a;key[c*3+1]=b;key[c*3+2]=d;vert.set(pos.subarray(i*3,i*3+3),c*3);id[i]=c++;break}if(key[t*3]===a&&key[t*3+1]===b&&key[t*3+2]===d){id[i]=t;break}h=(h+1)&(cap-1)}}
+  const tri=[];for(let i=0;i<n;i+=3){const a=id[i],b=id[i+1],d=id[i+2];if(a!==b&&b!==d&&a!==d)tri.push(a,b,d)}
+  return{v:Array.from(vert.subarray(0,c*3)),tri}}
+const solid=(v,tri)=>{const m=note(new M.Manifold(new M.Mesh({numProp:3,vertProperties:new Float32Array(v),triVerts:new Uint32Array(tri)})));if(m.isEmpty())throw Error('empty');return m};
+/* Make any triangle soup closed: agree face directions, then fan-fill every edge that has no partner. */
+function patch({v,tri}){
+  let N=v.length/3,F=tri.length/3;const slot=new Map(),cnt=[],f1=[],f2=[],of=new Int32Array(F*3);
+  for(let f=0;f<F;f++)for(let j=0;j<3;j++){const a=tri[f*3+j],b=tri[f*3+(j+1)%3],k=a<b?a*N+b:b*N+a;let e=slot.get(k);if(e===undefined){e=cnt.length;slot.set(k,e);cnt.push(0);f1.push(f);f2.push(-1)}else f2[e]=f;cnt[e]++;of[f*3+j]=e}
+  const fwd=(f,e)=>{for(let j=0;j<3;j++)if(of[f*3+j]===e)return tri[f*3+j]<tri[f*3+(j+1)%3]},seen=new Uint8Array(F),flip=f=>{const t=tri[f*3+1];tri[f*3+1]=tri[f*3+2];tri[f*3+2]=t;const o=of[f*3];of[f*3]=of[f*3+2];of[f*3+2]=o};
+  for(let s0=0;s0<F;s0++){if(seen[s0])continue;const q=[s0];seen[s0]=1;let turned=0;for(let i=0;i<q.length;i++){const f=q[i];for(let j=0;j<3;j++){const e=of[f*3+j];if(cnt[e]!==2)continue;const g=f1[e]===f?f2[e]:f1[e];if(seen[g])continue;seen[g]=1;if(fwd(g,e)===fwd(f,e)){flip(g);turned++}q.push(g)}}
+    if(turned){let vol=0;for(const f of q){const[a,b,c]=[0,1,2].map(j=>tri[f*3+j]*3);vol+=v[a]*(v[b+1]*v[c+2]-v[b+2]*v[c+1])-v[a+1]*(v[b]*v[c+2]-v[b+2]*v[c])+v[a+2]*(v[b]*v[c+1]-v[b+1]*v[c])}if(vol<0)q.forEach(flip)}}
+  const bal=new Int32Array(cnt.length);for(let f=0;f<F;f++)for(let j=0;j<3;j++)bal[of[f*3+j]]+=tri[f*3+j]<tri[f*3+(j+1)%3]?1:-1;
+  const nxt=new Map(),add=(a,b)=>{const l=nxt.get(a);l?l.push(b):nxt.set(a,[b])};for(const[k,e]of slot){const lo=Math.floor(k/N),hi=k%N;for(let i=bal[e];i>0;i--)add(hi,lo);for(let i=bal[e];i<0;i++)add(lo,hi)}
+  const fill=l=>{if(l.length<3)return;if(l.length===3){tri.push(...l);return}const id=v.length/3;let x=0,y=0,z=0;for(const i of l){x+=v[i*3];y+=v[i*3+1];z+=v[i*3+2]}v.push(x/l.length,y/l.length,z/l.length);l.forEach((a,i)=>tri.push(a,l[(i+1)%l.length],id))};
+  for(const s0 of nxt.keys())while(nxt.get(s0).length){const path=[s0],where=new Map([[s0,0]]);let c=s0;do{c=nxt.get(c).pop();if(where.has(c)){const i=where.get(c),l=path.splice(i+1);l.forEach(x=>where.delete(x));fill([c,...l])}else{where.set(c,path.length);path.push(c)}}while(path.length>1||c!==s0)}
+  try{return solid(v,tri)}catch(e){console.error(e);return null}}
+function toSolid(pos){const w=weld(pos);let m,fixed=false;try{m=solid(w.v,w.tri)}catch{m=patch(w);fixed=true}if(!m)return null;
+  if(m.volume()<0){const r=m.getMesh(),t=r.triVerts.slice();for(let i=0;i<t.length;i+=3)[t[i],t[i+1]]=[t[i+1],t[i]];m=solid(r.vertProperties,t)}return{m,fixed}}
+function soup(obj){const out=[];let n=0;obj.updateMatrixWorld(true);obj.traverse(o=>{if(!o.isMesh)return;const g=(o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()).applyMatrix4(o.matrixWorld),src=g.attributes.position,a=new Float32Array(src.count*3);for(let i=0;i<src.count;i++){a[i*3]=src.getX(i);a[i*3+1]=src.getY(i);a[i*3+2]=src.getZ(i)}out.push(a);n+=a.length});const r=new Float32Array(n);let k=0;for(const a of out){r.set(a,k);k+=a.length}return r}
+/* 3MF, including Orca, Bambu and Creality projects that keep each object in its own file */
+function read3MF(buf){const z=unzipSync(new Uint8Array(buf),{filter:f=>/\.model$/i.test(f.name)}),files={};
+  const rx={},at=(t,n)=>t.match(rx[n]??=new RegExp('(?:^|\\s)(?:\\w+:)?'+n+'\\s*=\\s*["\']([^"\']*)["\']'))?.[1],mat=t=>{const m=new THREE.Matrix4();if(t){const a=t.trim().split(/\s+/).map(Number);if(a.length===12)m.set(a[0],a[3],a[6],a[9],a[1],a[4],a[7],a[10],a[2],a[5],a[8],a[11],0,0,0,1)}return m};
+  for(const n in z){const x=new TextDecoder().decode(z[n]),o={},head=x.slice(0,4000);for(const m of x.matchAll(/<(?:\w+:)?object\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?object>/g)){const ty=at(m[1],'type');if(ty&&ty!=='model')continue;
+      const vs=[],ts=[],cs=[];for(const q of m[2].matchAll(/<(?:\w+:)?(vertex|triangle|component)\s([^>]*)>/g)){if(q[1]==='vertex')vs.push(+at(q[2],'x'),+at(q[2],'y'),+at(q[2],'z'));else if(q[1]==='triangle')ts.push(+at(q[2],'v1'),+at(q[2],'v2'),+at(q[2],'v3'));else cs.push({id:at(q[2],'objectid'),path:at(q[2],'path'),m:mat(at(q[2],'transform'))})}o[at(m[1],'id')]={vs,ts,cs}}
+    files['/'+n.replace(/^\//,'')]={o,items:[...x.matchAll(/<(?:\w+:)?item\s([^>]*)>/g)].map(q=>({id:at(q[1],'objectid'),path:at(q[1],'path'),m:mat(at(q[1],'transform'))})),k:{micron:.001,centimeter:10,inch:25.4,foot:304.8,meter:1000}[head.match(/unit\s*=\s*["'](\w+)/)?.[1]]||1}}
+  const out=[],p=new V(),put=(file,id,m,depth)=>{const o=files[file]?.o[id];if(!o||depth>20)return;for(const i of o.ts){p.set(o.vs[i*3],o.vs[i*3+1],o.vs[i*3+2]).applyMatrix4(m);out.push(p.x,p.y,p.z)}for(const c of o.cs)put(c.path||file,c.id,m.clone().multiply(c.m),depth+1)};
+  for(const f in files){const s=new THREE.Matrix4().makeScale(files[f].k,files[f].k,files[f].k);for(const i of files[f].items)put(i.path||f,i.id,s.clone().multiply(i.m),0)}
+  if(!out.length)for(const f in files)for(const id in files[f].o)put(f,id,new THREE.Matrix4(),0);return new Float32Array(out)}
+/* keep only the shapes of a GLB, so its pictures are never loaded */
+function bareGLB(buf){const d=new DataView(buf);if(d.getUint32(0,true)!==0x46546C67)return buf;const n=d.getUint32(12,true),j=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,n)));for(const m of j.meshes||[])for(const p of m.primitives)delete p.material;delete j.materials;delete j.textures;delete j.images;delete j.samplers;
+  let t=strToU8(JSON.stringify(j));const pad=(4-t.length%4)%4,rest=new Uint8Array(buf,20+n),o=new Uint8Array(20+t.length+pad+rest.length),e=new DataView(o.buffer);o.fill(32,20,20+t.length+pad);e.setUint32(0,0x46546C67,true);e.setUint32(4,2,true);e.setUint32(8,o.length,true);e.setUint32(12,t.length+pad,true);e.setUint32(16,0x4E4F534A,true);o.set(t,20);o.set(rest,20+t.length+pad);return o.buffer}
+const KINDS=['stl','3mf','obj','glb','fbx','ply'];
+async function load(f){let name=f.name;const oops=t=>{play('bad');$('why').textContent=name+': '+t;$('oops').hidden=false;say('The file did not open.')};$('oops').hidden=true;
+  await work('Opening '+name+'…',async()=>{try{
+    if(!M)return oops('the cutting engine has not started. Reload the page and try again.');
+    let buf=await f.arrayBuffer(),ext=name.split('.').pop().toLowerCase();if(!buf.byteLength)return oops('the file is empty. If it is in cloud storage, download it to this device first.');
+    if(ext==='zip'){const z=unzipSync(new Uint8Array(buf),{filter:q=>!/(^|\/)(\.|__MACOSX)/.test(q.name)&&KINDS.includes(q.name.split('.').pop().toLowerCase())}),n=Object.keys(z).sort((a,b)=>z[b].length-z[a].length)[0];if(!n)return oops('there is no 3D model inside this zip.');buf=z[n].slice().buffer;name=n.split('/').pop();ext=name.split('.').pop().toLowerCase()}
+    if(!KINDS.includes(ext))return oops('.'+ext+' files cannot be opened here. Export it as STL, 3MF, OBJ, GLB, FBX or PLY.');
+    let pos;if(ext==='3mf')pos=read3MF(buf);else{let o;if(ext==='stl')o=new THREE.Mesh(new STLLoader().parse(buf));else if(ext==='ply')o=new THREE.Mesh(new PLYLoader().parse(buf));else if(ext==='obj')o=new OBJLoader().parse(new TextDecoder().decode(buf));else if(ext==='fbx')o=new FBXLoader().parse(buf,'');else o=(await new GLTFLoader().parseAsync(bareGLB(buf),'')).scene;pos=soup(o)}
+    let k=0;for(let i=0;i+8<pos.length;i+=9){let ok=true;for(let j=0;j<9;j++)if(!Number.isFinite(pos[i+j]))ok=false;if(ok){if(k!==i)pos.copyWithin(k,i,i+9);k+=9}}pos=pos.subarray(0,k);
+    if(!pos.length)return oops('no 3D shape was found in it.');
+    if(['obj','glb','fbx'].includes(ext))for(let i=0;i<pos.length;i+=3){const y=pos[i+1];pos[i+1]=-pos[i+2];pos[i+2]=y}
+    const r=toSolid(pos);if(!r)return oops('the mesh is too damaged to turn into a solid. Repair it in Orca Slicer or Blender and export it again.');
+    let m=r.m,b=m.boundingBox(),big=Math.max(...b.max.map((x,i)=>x-b.min[i])),scaled=big<10;if(scaled)m=m.scale(150/big);
+    const was=m.numTri();let off=0;if(was>450000){$('busy').textContent='Thinning '+was.toLocaleString()+' triangles…';await new Promise(r=>setTimeout(r,40));await MeshoptSimplifier.ready;
+      const g=m.getMesh(),[ix,er]=MeshoptSimplifier.simplify(g.triVerts,g.vertProperties,3,400000*3,.03,['ErrorAbsolute']),used=new Map(),v=[],t=[];for(const i of ix){let k=used.get(i);if(k===undefined){k=v.length/3;used.set(i,k);v.push(g.vertProperties[i*3],g.vertProperties[i*3+1],g.vertProperties[i*3+2])}t.push(k)}
+      let q;try{q=solid(v,t)}catch{q=patch({v,tri:t})}if(q&&Math.abs(q.volume()/m.volume()-1)<.005){m=q;off=er}}
+    b=m.boundingBox();m=m.translate(-(b.min[0]+b.max[0])/2,-(b.min[1]+b.max[1])/2,-b.min[2]);ropeMode(null);modelName=clean(name.replace(/\.[^.]+$/,'').replace(/^[0-9a-f]{8}-(?=.)/i,'').replace(/_+/g,' '));reset([mk(m,modelName,COLORS[0])]);play('good');
+    say('Ready to cut.'+(r.fixed?' Some errors in the model were fixed.':'')+(m.numTri()<was?' It was very detailed, so it was simplified by an amount too small to see.':'')+(scaled?' The file was tiny, so it was made about 6 inches. Set the size you want.':''))
+  }catch(e){console.error(e);oops(e.message||String(e))}})}
+$('okay').onclick=()=>$('oops').hidden=true;
+async function work(t,fn){$('busy').textContent=t;$('busy').hidden=false;await new Promise(r=>setTimeout(r,40));try{await fn()}catch(e){console.error(e);say(e instanceof WebAssembly.RuntimeError?'The cutting engine ran out of memory. Export any parts you need, then reload the page.':'That did not work: '+(e.message||e))}try{step();freeTemps()}catch(e){console.error(e)}$('busy').hidden=true;const f=encore;encore=null;f?.()}
+
+/* ---------- export ---------- */
+const clean=s=>s.replace(/[^\p{L}\p{N} ._-]+/gu,'').trim()||'part';
+function stl(man){const g=geoOf(man),p=g.attributes.position.array,t=g.index.array,n=t.length/3,b=new ArrayBuffer(84+n*50),d=new DataView(b),A=new V(),B=new V(),C=new V();d.setUint32(80,n,true);let o=84;
+  for(let i=0;i<t.length;i+=3){A.fromArray(p,t[i]*3);B.fromArray(p,t[i+1]*3);C.fromArray(p,t[i+2]*3);const nn=B.clone().sub(A).cross(C.clone().sub(A)).normalize();for(const v of [nn,A,B,C]){d.setFloat32(o,v.x,true);d.setFloat32(o+4,v.y,true);d.setFloat32(o+8,v.z,true);o+=12}o+=2}return new Uint8Array(b)}
+/* turn a part onto the outer face that touches the bed most */
+function settle(man){if(!$('flat').checked)return man;const h=man.hull().getMesh(),V3=(m,i)=>new V(m.vertProperties[i*m.numProp],m.vertProperties[i*m.numProp+1],m.vertProperties[i*m.numProp+2]),faces=[];
+  for(let i=0;i<h.triVerts.length;i+=3){const a=V3(h,h.triVerts[i]),n=V3(h,h.triVerts[i+1]).sub(a).cross(V3(h,h.triVerts[i+2]).sub(a)),A=n.length()/2;if(A<1e-6)continue;n.divideScalar(A*2);const f=faces.find(f=>f.n.dot(n)>.9995);if(f)f.A+=A;else if(faces.length<4000)faces.push({n,A,d:a.dot(n)})}
+  const down=new V(0,0,-1),z=man.boundingBox().min[2],list=[{n:down,d:-z},...faces.sort((a,b)=>b.A-a.A).slice(0,24)],g=geoOf(man),p=g.attributes.position.array,t=g.index.array,a=new V(),b=new V(),c=new V();for(const f of list)f.touch=0;
+  for(let i=0;i<t.length;i+=3){a.fromArray(p,t[i]*3);for(const f of list){if(f.d-a.dot(f.n)>.06)continue;b.fromArray(p,t[i+1]*3);c.fromArray(p,t[i+2]*3);if(f.d-b.dot(f.n)<.06&&f.d-c.dot(f.n)<.06)f.touch+=b.clone().sub(a).cross(c.clone().sub(a)).length()/2}}
+  const best=list.reduce((x,f)=>f.touch>x.touch*1.15+1?f:x);return best===list[0]?man:man.transform(matOf(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(best.n,down))))}
+function plate(){if(!$('flat').checked)return parts;const W=size()[0];let x=0,y=0,row=0;return parts.map(p=>{const m=settle(p.man),b=m.boundingBox(),w=b.max[0]-b.min[0],h=b.max[1]-b.min[1];if(x&&x+w>W){x=0;y+=row+8;row=0}const q={...p,man:m.translate(x-b.min[0],y-b.min[1],-b.min[2])};x+=w+8;row=Math.max(row,h);return q})}
+function threeMF(){let obj='',it='';plate().forEach((p,i)=>{const g=geoOf(p.man),v=g.attributes.position.array,t=g.index.array,a=[];for(let k=0;k<v.length;k+=3)a.push(`<vertex x="${v[k]}" y="${v[k+1]}" z="${v[k+2]}"/>`);const f=[];for(let k=0;k<t.length;k+=3)f.push(`<triangle v1="${t[k]}" v2="${t[k+1]}" v3="${t[k+2]}"/>`);
+    obj+=`<object id="${i+1}" type="model" name="${clean(p.name)}"><mesh><vertices>${a.join('')}</vertices><triangles>${f.join('')}</triangles></mesh></object>`;it+=`<item objectid="${i+1}"/>`});
+  return zipSync({'[Content_Types].xml':strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+    '_rels/.rels':strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="r0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+    '3D/3dmodel.model':strToU8(`<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${obj}</resources><build>${it}</build></model>`)},{level:4})}
+const dl=window.claude?.use?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+async function save(filename,data){const blob=new Blob([data]);
+  if(window.claude?.use){const d=await dl;if(!d)return say('Saving files is not available in this view. Open the page on claude.ai in a desktop browser.');try{await d.save({filename,data:blob});say('Saved '+filename+'.');play('good')}catch(e){say(e.code==='declined'?'Save cancelled.':'The file could not be saved ('+(e.code||e.message)+').')}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3);say('Saved '+filename+'.')}
+$('zip').onclick=()=>work('Packing parts…',async()=>{const f={};parts.forEach((p,i)=>f[String(i+1).padStart(2,'0')+' '+clean(p.name)+'.stl']=stl(settle(p.man)));
+  const old=$('explode').value;if(parts.length>1&&old<40){$('explode').value=60;explode()}gl.render(scene,cam);f['assembly.png']=strip64(gl.domElement.toDataURL('image/png').split(',')[1]);$('explode').value=old;explode();const z=zipSync(f,{level:4});$('busy').hidden=true;await save(modelName+' parts.zip',z)});
+$('mf').onclick=()=>work('Writing 3MF…',async()=>{const z=threeMF();$('busy').hidden=true;await save(modelName+' parts.3mf',z)});
+const strip64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+
+/* ---------- controls ---------- */
+$('try').onclick=()=>work('Loading the sample…',()=>{modelName='sample imp';reset([mk(sample(),'Sample imp',COLORS[0])]);play('good');say('Sample figure loaded, too tall for the printer. Cut it, or open your own model.')});
+$('open2').onclick=$('open').onclick=()=>$('file').click();$('file').onchange=e=>{if(e.target.files[0])load(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('on')});addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').classList.remove('on')});addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('on');if(e.dataTransfer.files[0])load(e.dataTransfer.files[0])});
+$('undo').onclick=()=>go(-1);$('redo').onclick=()=>go(1);$('new').onclick=()=>{ropeMode(null);lineMode(false);sel=null;$('explode').value=0;$('lim').checked=$('onlysel').checked=false;$('rad').value=40;$('jt').value='peg';$('jn').value=2;$('js').value=32;jointUI(true);keep();
+  original=[];commit(original);modelName='model';placePlane('z');gizMode('translate');view();say('Fresh start. Step back brings the last model back.')};
+$('reset').onclick=()=>{ropeMode(null);lineMode(false);sel=null;$('explode').value=0;$('lim').checked=$('onlysel').checked=false;commit(original);placePlane('z');gizMode('translate');view();say('Model reset to how it was opened. Step back brings your cuts back.')};$('explode').oninput=explode;
+/* a number being typed keeps its own undo until it is entered */
+let typing=null;addEventListener('input',e=>{if(e.target.type==='number')typing=e.target},true);for(const t of ['change','blur'])addEventListener(t,e=>{if(typing===e.target)typing=null},true);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+  if(document.querySelector('dialog[open]'))return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(k==='z'||k==='y')){if(typing&&typing===document.activeElement)return;e.preventDefault();e.stopPropagation();return (play(k==='y'||e.shiftKey?'fwd':'back'),go(k==='y'||e.shiftKey?1:-1))}
+  if('137'.includes(k)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|SELECT/.test(e.target.tagName))look({1:[0,-1,0],3:[1,0,0],7:[0,0,1]}[k]);
+  if(document.querySelector('dialog[open]'))return;
+  if(e.key==='Escape'){lineMode(false);if(R)ropeMode(null);setTimeout(step)}if(e.key==='Enter'&&R&&!R.closed&&!/BUTTON|INPUT|SELECT/.test(e.target.tagName)){closeRope();setTimeout(step)}},true);
+$('explode').addEventListener('change',()=>{if(parts.length>1)frame()});
+for(const t of ['click','change','pointerup','input'])addEventListener(t,draw);
+for(const t of ['click','change','pointerup'])addEventListener(t,()=>setTimeout(()=>{if(!tug&&$('busy').hidden&&!haul&&grab<0)step()}));
+gl.domElement.tabIndex=0;gl.domElement.setAttribute('aria-label','3D view');gl.domElement.style.outline='none';gl.domElement.addEventListener('pointerdown',()=>gl.domElement.focus({preventScroll:true}));
+for(const b of document.querySelectorAll('[data-ax]'))b.onclick=()=>placePlane(b.dataset.ax);
+for(const b of document.querySelectorAll('[data-turn]'))b.onclick=()=>work('Turning…',()=>{const a=b.dataset.turn,r=[a==='x'?90:0,a==='y'?90:0,a==='z'?90:0];xform(m=>m.rotate(r));placePlane('z');view()});
+function xform(fn){let n=parts.map(p=>({...p,id:nextId++,man:fn(p.man)}));const z=boxOf(n).min.z;n=n.map(p=>({...p,man:p.man.translate(0,0,-z)}));commit(n)}
+/* Sizes are always uniform. Typing scales the view at once; leaving the box or pressing Enter makes it a step. */
+let was=null;
+function follow(c,len){const off=was.eye.clone().sub(was.aim);off.setLength(Math.max(off.length(),len*1.25));orbit.target.copy(c);cam.position.copy(c).add(off);orbit.update();draw()}
+['mw','md','mh'].forEach((id,i)=>$(id).oninput=()=>{if(!parts.length)return;const b=boxOf(parts),d=b.getSize(new V()).toArray(),v=num(id)*IN;scaleBy=v>0?v/d[i]:1;['mw','md','mh'].forEach((o,j)=>{if(j!==i)$(o).value=(d[j]*scaleBy/IN).toFixed(2)});
+  if(!was){home();gliding++;was={eye:cam.position.clone(),aim:orbit.target.clone()}}const k=scaleBy;world.scale.setScalar(k);world.position.set(0,0,-b.min.z*k);cutter.visible=giz.enabled=giz.getHelper().visible=queueG.visible=ropeG.visible=false;
+  const c=b.getCenter(new V());c.z-=b.min.z;follow(c.multiplyScalar(k),b.getSize(new V()).length()*k)});
+function resize(){const k=scaleBy;if(!parts.length||Math.abs(k-1)<1e-6){was=null;return show()}const many=parts.length>1;return work('Resizing…',()=>{xform(m=>m.scale(k));placePlane('z');const b=boxOf(parts),d=b.getSize(new V());if(was)follow(b.getCenter(new V()),d.length());was=null;
+  say('Resized to '+[d.x,d.y,d.z].map(v=>(v/IN).toFixed(2)).join(' × ')+' inches.'+(many?' Joints were resized too, so for a correct fit, resize before cutting.':''))})}
+for(const i of ['mw','md','mh']){$(i).onchange=resize;$(i).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}}
+$('move').onclick=()=>{if(R)ropeMode(null);home();gizMode('translate')};$('rot').onclick=()=>{if(R)ropeMode(null);home();gizMode('rotate')};$('back').onclick=()=>{home();frame();say('Parts are back in place.')};$('lim').onchange=dress;$('onlysel').onchange=tally;$('rad').oninput=dress;
+$('cut').onclick=()=>!R&&home()?say('Parts put back so you can see the cut. Press Cut here again to cut.'):work('Cutting…',cutNow);
+for(const k of ['rope','loop'])$(k).onclick=()=>ropeMode(R?.kind===k?null:k);
+$('ropeclose').onclick=closeRope;$('ropex').onclick=()=>{ropeMode(null);say('Rope cancelled.')};const ropeBack=()=>{R.pts.pop();if(!R.pts.length)R.part=null;drawRope()};$('ropeback').onclick=ropeBack;$('auto').onclick=()=>{ropeMode(null);return work('Cutting to fit…',autoCut)};
+function jointUI(reset){const t=$('jt').value;$('jopts').hidden=$('jopts2').hidden=t==='none';$('jmore').hidden=t==='none';$('jopts').style.display=$('jopts2').style.display=t==='none'?'none':'';$('jsw').hidden=t==='magnet';$('jll').textContent=t==='magnet'?'Thickness mm':t==='dowel'?'Each side mm':'Length mm';if(reset){$('jd').value=6;$('jl').value=t==='magnet'?2:8;$('jc').value=t==='magnet'?.1:$('fil').value||.2}$('filw').hidden=t==='none'||t==='magnet'}
+$('fil').onchange=()=>{if($('fil').value)$('jc').value=$('fil').value;keep()};$('jc').addEventListener('input',()=>{$('fil').value=[...$('fil').options].some(o=>o.value&&+o.value===num('jc'))?String(num('jc')):''});
+$('jt').onchange=()=>{jointUI(true);keep()};
+$('sep').onclick=()=>work('Separating…',()=>{const next=[];for(const p of parts){const d=(sel&&p.id!==sel)||p.name.startsWith('Dowels')?[p.man]:p.man.decompose();if(d.length<2||d.some(m=>m.volume()<0)){next.push(p);continue}d.sort((a,b)=>b.volume()-a.volume()).forEach((m,i)=>next.push(mk(m,p.name+'-'+(i+1),i?undefined:p.color)))}if(next.length===parts.length)return say('No loose pieces found.');if(next.length>200)return say('That would make '+next.length+' pieces. Merge the shells in Blender first.');commit(next);say('Now '+next.length+' parts.')});
+$('del').onclick=()=>{if(!sel)return say('Select a part first.');if(parts.length<2)return say('This is the only part.');commit(parts.filter(p=>p.id!==sel));say('Part deleted. Step back brings it back.')};
+function lookUI(){$('tintw').hidden=$('look').value!=='own'}
+try{const k=JSON.parse(localStorage.getItem('bonesaw-look'));if(k){$('look').value=k[0];$('tint').value=k[1]}}catch{}if(!$('look').value)$('look').value='parts';lookUI();
+for(const i of ['look','tint'])$(i).addEventListener('input',()=>{lookUI();for(const m of world.children){m.material.dispose();m.material=skin(m.userData.p)}paint();try{localStorage.setItem('bonesaw-look',JSON.stringify([$('look').value,$('tint').value]))}catch{}});
+for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d)d.close()});
+$('savep').onclick=()=>$('saver').showModal();$('s3').onclick=()=>{$('saver').close();$('mf').click()};$('sz').onclick=()=>{$('saver').close();$('zip').click()};$('again').onclick=()=>{home();frame();say('Place the next cut, then press Cut here.')};
+$('prb').onclick=()=>{printerUI();$('printers').showModal()};$('help').onclick=()=>$('guide').showModal();printerUI();
+$('cgo').onclick=()=>{const z=['cx','cy','cz'].map(i=>num(i)*IN);if(z.some(v=>v<20||v>3000))return $(['cx','cy','cz'][z.findIndex(v=>v<20||v>3000)]).focus();setPrinter('Custom printer',z)};
+/* remembered settings */
+const KEEP=['fil','jt','jd','jl','jc','jn','js'];
+function keep(){try{localStorage.setItem('partline',JSON.stringify(KEEP.map(i=>$(i).value)))}catch{}}
+try{const s=JSON.parse(localStorage.getItem('partline'));if(s?.length===KEEP.length)KEEP.forEach((i,k)=>$(i).value=s[k])}catch{}
+for(const i of ['jd','jl','jc','jn','js'])$(i).addEventListener('change',keep);jointUI(false);
+/* draw a line, or click a part to select it */
+let lining=false,start=null,down=null;
+function lineMode(on){lining=on;start=null;$('line').setAttribute('aria-pressed',on);$('inkl').setAttribute('visibility','hidden');orbit.enabled=!on;giz.enabled=!on&&!R&&+$('explode').value===0;gl.domElement.style.cursor=on?'crosshair':'';if(on){home();giz.enabled=false;say('Drag a line across the model where you want the cut.')}}
+$('line').onclick=()=>{const on=!lining;if(R)ropeMode(null);lineMode(on)};
+const at=e=>{const r=gl.domElement.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const ray=p=>{const r=new THREE.Raycaster();r.setFromCamera(new THREE.Vector2(p[0]/stage.clientWidth*2-1,1-p[1]/stage.clientHeight*2),cam);return r};
+let grab=-1;stage.addEventListener('pointerdown',e=>{endShow();
+  if(e.target===gl.domElement&&e.button===0&&!lining){const o=pegAt(at(e));if(o){tug={o,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(o.userData.set.ax,cutter.position),on:false};tugTo(at(e));tug.on=false;orbit.enabled=giz.enabled=false;gl.domElement.setPointerCapture(e.pointerId);return}}
+  if(e.target===gl.domElement&&e.button===0&&!R&&!lining&&!giz.axis&&parts.length>1&&(sel||+$('explode').value>0)){const h=ray(at(e)).intersectObjects(world.children)[0];if(h&&(h.object.userData.p.id===sel||+$('explode').value>0)){const id=h.object.userData.p.id;haul={id,from:h.point.clone(),base:(aside.get(id)||new V()).clone(),px:at(e),plane:new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new V()),h.point)};orbit.enabled=false;giz.enabled=false;gl.domElement.setPointerCapture(e.pointerId)}}
+  if(e.target===gl.domElement&&R?.closed&&(grab=dotAt(at(e)))>=0){orbit.enabled=false;gl.domElement.setPointerCapture(e.pointerId)}},true);
+const unhaul=()=>{if(haul){if(haul.on)play('drop');haul=null;orbit.enabled=true;explode()}};addEventListener('pointerup',()=>{if(tug){tug.end=true;setTimeout(tugEnd)}},true);addEventListener('pointercancel',tugEnd);addEventListener('pointerup',unhaul);addEventListener('pointercancel',unhaul);
+addEventListener('pointerup',()=>{if(grab>=0){orbit.enabled=true;setTimeout(()=>grab=-1)}},true);addEventListener('pointercancel',()=>{if(grab>=0){orbit.enabled=true;grab=-1}});
+gl.domElement.addEventListener('pointerdown',e=>{down=at(e);down.giz=giz.axis;if(lining){start=down;gl.domElement.setPointerCapture(e.pointerId)}});
+gl.domElement.addEventListener('pointermove',e=>{if(tug)return tugTo(at(e));if(!e.buttons&&!lining)gl.domElement.style.cursor=pegAt(at(e))?'grab':'';if(haul){const q=at(e),w=ray(q).ray.intersectPlane(haul.plane,new V());if(w&&(haul.on||=Math.hypot(q[0]-haul.px[0],q[1]-haul.px[1])>4)){aside.set(haul.id,haul.base.clone().add(w.sub(haul.from)));explode()}return}if(grab>=0)return push(grab,at(e));if(!lining||!start)return;const p=at(e),l=$('inkl');l.setAttribute('x1',start[0]);l.setAttribute('y1',start[1]);l.setAttribute('x2',p[0]);l.setAttribute('y2',p[1]);l.setAttribute('visibility','visible')});
+gl.domElement.addEventListener('pointerup',e=>{const p=at(e);if(!down)return;const far=Math.hypot(p[0]-down[0],p[1]-down[1]);
+  if(lining&&start){if(far<15){start=null;return}const a=ray(start).ray.direction,b=ray(p).ray.direction,n=a.clone().cross(b).normalize();if(n.z<-.01||(Math.abs(n.z)<=.01&&n.x<0))n.negate();
+    const mid=ray([(start[0]+p[0])/2,(start[1]+p[1])/2]),hit=mid.intersectObjects(world.children)[0],c=boxOf(parts).getCenter(new V());
+    orient(n);const t=hit?hit.point.clone().addScaledVector(mid.ray.direction,Math.max(0,c.clone().sub(hit.point).dot(mid.ray.direction))):c;cutter.position.copy(t).addScaledVector(n,cam.position.clone().sub(t).dot(n));
+    lineMode(false);dress();syncOff();say('Cut lined up. Adjust it, or press Cut here.')}
+  else if(tug){}
+  else if(R){if(far<4&&grab<0)ropeClick(p)}
+  else if(far<4&&!down.giz){const h=ray(p).intersectObjects(world.children)[0];pick(h?h.object.userData.p.id:null)}down=null});
+
+/* ---------- start with a sample figure ---------- */
+function sample(){const S=M.Manifold.sphere,U=M.Manifold.union,H=M.Manifold.hull,ball=(r,x,y,z,k=[1,1,1])=>S(r,40).scale(k).translate(x,y,z),limb=(...b)=>U(b.slice(1).map((q,i)=>H([b[i],q])));
+  const body=H([M.Manifold.cylinder(6,62,62,64),ball(52,0,0,70),ball(40,0,0,150)]),head=H([ball(50,0,-4,205,[1,.9,.85]),ball(34,0,-18,186)]);
+  const side=s=>[limb(ball(17,s*42,0,150),ball(14,s*88,-10,120),ball(13,s*104,-34,158),ball(17,s*104,-40,178)),limb(ball(16,s*28,4,235),ball(11,s*58,6,268),ball(7,s*52,0,300),ball(3,s*34,-4,318)),limb(ball(20,s*34,-30,16,[1,1.3,.8]),ball(18,s*40,-58,14,[1,1.2,.75]))];
+  let m=U([body,head,...side(1),...side(-1)]);m=m.subtract(U([ball(11,20,-50,212),ball(11,-20,-50,212),ball(20,0,-56,180,[1.2,1,.35])])).add(U([ball(6,20,-42,212),ball(6,-20,-42,212)]));
+  return m.trimByPlane([0,0,1],0)}
+try{const bin=strip64(wasm64);M=await Module({wasmBinary:bin.buffer,locateFile:f=>f});M.setup();track();reset([]);step();say('Ready. Open a model or drop one here.')}
+catch(e){console.error(e);say('The cutting engine could not start in this browser: '+(e.message||e))}
+$('busy').hidden=true;ready=true;draw();try{if(!localStorage.getItem('bonesaw-guide')){localStorage.setItem('bonesaw-guide','1');$('guide').showModal()}}catch{}
+</script></body></html>

@@ -1,0 +1,7 @@
+BONESAW 2027 uses these open-source projects:
+three.js, MIT License, https://github.com/mrdoob/three.js
+Manifold, Apache License 2.0, https://github.com/elalish/manifold
+three-mesh-bvh, MIT License, https://github.com/gkjohnson/three-mesh-bvh
+meshoptimizer, MIT License, https://github.com/zeux/meshoptimizer
+UI SFX sounds, CC0 public domain, https://github.com/romainsimon/uisfx
+Chakra Petch font, SIL Open Font License, https://fonts.google.com/specimen/Chakra+Petch
